@@ -31,8 +31,11 @@ public class GitHubClientConfig {
         JdkClientHttpRequestFactory requestFactory = new JdkClientHttpRequestFactory(httpClient);
         requestFactory.setReadTimeout(Duration.ofSeconds(30));
 
-        RestClient.Builder builder = RestClient.builder()
-                .requestFactory(requestFactory)
+        return createGitHubClient(RestClient.builder().requestFactory(requestFactory), token);
+    }
+
+    GitHubClient createGitHubClient(RestClient.Builder builder, String token) {
+        builder
                 .baseUrl("https://api.github.com")
                 .defaultHeader("Accept", "application/vnd.github+json")
                 .defaultHeader("X-GitHub-Api-Version", "2022-11-28")

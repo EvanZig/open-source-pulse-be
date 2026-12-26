@@ -206,7 +206,7 @@ public class GitHubSyncService {
         return parts[parts.length - 2] + "/" + parts[parts.length - 1];
     }
 
-    private void sleep(long millis) {
+    void sleep(long millis) {
         try {
             Thread.sleep(millis);
         } catch (InterruptedException e) {
