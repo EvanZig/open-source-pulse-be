@@ -9,39 +9,21 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   test:
     name: Build & Test
     runs-on: ubuntu-latest
-
-    services:
-      postgres:
-        image: postgres:16-alpine
-        env:
-          POSTGRES_DB: osspulse
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-      redis:
-        image: redis:7-alpine
-        ports:
-          - 6379:6379
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
+    timeout-minutes: 15
 
     steps:
       - name: Check out repository
         uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
 
       - name: Set up Java 21 (Eclipse Temurin)
         uses: actions/setup-java@v5
@@ -50,11 +32,8 @@ jobs:
           java-version: '21'
           cache: 'maven'
 
-      - name: Make Maven wrapper executable
-        run: chmod +x ./mvnw
-
-      - name: Compile & execute tests
-        run: ./mvnw --batch-mode --no-transfer-progress clean test
+      - name: Build, test & verify
+        run: ./mvnw --batch-mode --no-transfer-progress verify
 
       - name: Report JaCoCo Code Coverage
         run: |
@@ -88,4 +67,18 @@ jobs:
               printf "> ✅ **Passed:** Line coverage (`%.1f%%`) meets the `70.0%%` target.\n", pct >> ENVIRON["GITHUB_STEP_SUMMARY"]
             }
           }' "$CSV"
+
+      - name: Cache SonarCloud packages
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        uses: actions/cache@v4
+        with:
+          path: ~/.sonar/cache
+          key: ${{ runner.os }}-sonar-${{ hashFiles('pom.xml') }}
+          restore-keys: ${{ runner.os }}-sonar-
+
+      - name: SonarCloud Scan
+        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+        run: ./mvnw --batch-mode --no-transfer-progress sonar:sonar
 
