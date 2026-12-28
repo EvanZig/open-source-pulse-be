@@ -10,19 +10,22 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
 
+import java.io.IOException;
 import java.time.Instant;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -51,7 +54,7 @@ class IssueControllerTest {
     @Test
     @DisplayName("GET /api/v1/issues returns 200 with the paged JSON body")
     void listIssues() throws Exception {
-        when(issueService.searchIssues(any(), any(), any(), any(Pageable.class)))
+        when(issueService.searchIssues(any(), any(Pageable.class)))
                 .thenReturn(new PagedResponse<>(List.of(SAMPLE), 0, 20, 1, 1));
 
         mockMvc.perform(get("/api/v1/issues"))
@@ -65,31 +68,56 @@ class IssueControllerTest {
     }
 
     @Test
+    @DisplayName("A client disconnect during JSON output does not trigger a second response")
+    void clientDisconnectDuringIssueList() throws Exception {
+        var disconnect = new AsyncRequestNotUsableException(
+                "ServletOutputStream failed to write", new IOException("Broken pipe"));
+        var failure = new HttpMessageNotWritableException("Could not write JSON", disconnect);
+        when(issueService.searchIssues(any(), any(Pageable.class))).thenThrow(failure);
+
+        mockMvc.perform(get("/api/v1/issues"))
+                .andExpect(result -> assertThat(result.getResolvedException()).isSameAs(failure))
+                .andExpect(content().string(""));
+    }
+
+    @Test
+    @DisplayName("A JSON serialization failure unrelated to a disconnect still returns 500")
+    void genuineSerializationError() throws Exception {
+        when(issueService.searchIssues(any(), any(Pageable.class)))
+                .thenThrow(new HttpMessageNotWritableException("No serializer found"));
+
+        mockMvc.perform(get("/api/v1/issues"))
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("An unexpected error occurred"));
+    }
+
+    @Test
     @DisplayName("GET /api/v1/issues applies default pagination: size 20, newest first")
     void defaultPagination() throws Exception {
-        when(issueService.searchIssues(any(), any(), any(), any(Pageable.class)))
+        when(issueService.searchIssues(any(), any(Pageable.class)))
                 .thenReturn(new PagedResponse<>(List.of(), 0, 20, 0, 0));
 
         mockMvc.perform(get("/api/v1/issues")).andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(issueService).searchIssues(isNull(), isNull(), isNull(), captor.capture());
+        verify(issueService).searchIssues(eq(IssueFilters.NONE), captor.capture());
 
         Pageable pageable = captor.getValue();
         assertThat(pageable.getPageNumber()).isZero();
         assertThat(pageable.getPageSize()).isEqualTo(20);
-        assertThat(pageable.getSort().getOrderFor("githubCreatedAt").getDirection())
-                .isEqualTo(Sort.Direction.DESC);
+        assertThat(pageable.getSort()).isEqualTo(Sort.by(Sort.Direction.DESC, "githubCreatedAt", "id"));
     }
 
     @Test
     @DisplayName("GET /api/v1/issues binds filter and paging query params")
     void bindsQueryParams() throws Exception {
-        when(issueService.searchIssues(any(), any(), any(), any(Pageable.class)))
+        when(issueService.searchIssues(any(), any(Pageable.class)))
                 .thenReturn(new PagedResponse<>(List.of(), 2, 5, 0, 0));
 
         mockMvc.perform(get("/api/v1/issues")
-                        .param("language", "Java")
+                        .param("language", "TypeScript,Java")
+                        .param("repo", "Org/One", "org/two")
+                        .param("difficulty", "Beginner")
                         .param("label", "good first issue")
                         .param("search", "docker")
                         .param("page", "2")
@@ -97,7 +125,9 @@ class IssueControllerTest {
                 .andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        verify(issueService).searchIssues(eq("Java"), eq("good first issue"), eq("docker"), captor.capture());
+        var filters = new IssueFilters(List.of("java", "typescript"), List.of("org/one", "org/two"),
+                List.of("beginner"), "good first issue", "docker");
+        verify(issueService).searchIssues(eq(filters), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(2);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
     }

@@ -5,7 +5,10 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Component;
 
 import java.lang.reflect.Method;
-import java.util.Locale;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Builds cache keys for {@link IssueService#searchIssues}. Filters are normalized the same way
@@ -18,23 +21,26 @@ public class IssueSearchKeyGenerator implements KeyGenerator {
 
     @Override
     public Object generate(Object target, Method method, Object... params) {
-        if (params.length != 4 || !(params[3] instanceof Pageable pageable)) {
+        if (params.length != 2 || !(params[0] instanceof IssueFilters filters)
+                || !(params[1] instanceof Pageable pageable)) {
             throw new IllegalStateException("Unsupported method for " + BEAN_NAME + ": " + method);
         }
 
-        return "lang=" + normalize((String) params[0], true)
-                + "|label=" + normalize((String) params[1], false)
-                + "|q=" + normalize((String) params[2], true)
+        return "lang=" + encode(filters.languages())
+                + "|repo=" + encode(filters.repositories())
+                + "|difficulty=" + encode(filters.difficulties())
+                + "|label=" + encode(filters.label())
+                + "|q=" + encode(filters.search())
                 + "|page=" + pageable.getPageNumber()
                 + "|size=" + pageable.getPageSize()
                 + "|sort=" + pageable.getSort();
     }
 
-    private static String normalize(String value, boolean caseInsensitive) {
-        if (value == null || value.isBlank()) {
-            return "";
-        }
-        String trimmed = value.trim();
-        return caseInsensitive ? trimmed.toLowerCase(Locale.ROOT) : trimmed;
+    private static String encode(List<String> values) {
+        return values.stream().map(IssueSearchKeyGenerator::encode).collect(Collectors.joining(","));
+    }
+
+    private static String encode(String value) {
+        return URLEncoder.encode(value, StandardCharsets.UTF_8);
     }
 }

@@ -13,6 +13,7 @@ import org.springframework.boot.jpa.test.autoconfigure.TestEntityManager;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 
 import java.time.Instant;
@@ -86,7 +87,7 @@ class IssueRepositoryTest {
 
             // Case-insensitive query (lowercase "java" matches "Java")
             Page<Issue> result = issueRepository.findAll(
-                    IssueSpecification.hasLanguage("java"),
+                    IssueSpecification.hasLanguage(List.of("java")),
                     PageRequest.of(0, 10));
 
             assertThat(result.getContent()).hasSize(1);
@@ -142,6 +143,60 @@ class IssueRepositoryTest {
         }
 
         @Test
+        void starThresholdAppliesBeforePaginationAndToDirectLookups() {
+            pythonRepo.setStars(999L);
+            Issue small = persistIssue(1001L, pythonRepo, 1, "Excluded", "open", List.of(), "Body");
+            Issue eligible = persistIssue(1002L, javaRepo, 2, "Included", "open", List.of(), "Body");
+            entityManager.clear();
+
+            Page<Issue> result = issueRepository.findAll(
+                    IssueSpecification.withFilters(IssueFilters.NONE), PageRequest.of(0, 1));
+            assertThat(result.getTotalElements()).isEqualTo(1);
+            assertThat(result.getTotalPages()).isEqualTo(1);
+            assertThat(result.getContent()).extracting(Issue::getId).containsExactly(eligible.getId());
+            assertThat(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(small.getId(), 1000)).isEmpty();
+            assertThat(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(eligible.getId(), 1000)).isPresent();
+        }
+
+        @Test
+        void filtersAcrossAllRowsBeforeCountingAndPaging() {
+            var typescript = persistRepository(3L, "Org", "Web", "TypeScript");
+            for (int i = 1; i <= 13; i++) {
+                persistIssue(100L + i, javaRepo, i, "Unrelated", "open", List.of(), "Body");
+                persistIssue(200L + i, typescript, i, "Match", "open", List.of("bug"), "Body");
+            }
+            entityManager.clear();
+
+            var spec = IssueSpecification.withFilters(
+                    new IssueFilters(List.of("typescript"), null, null, null, null));
+            var first = issueRepository.findAll(spec, PageRequest.of(0, 12, Sort.by("id")));
+            var last = issueRepository.findAll(spec, first.nextPageable());
+
+            assertThat(first.getContent()).hasSize(12).extracting(Issue::getTitle).containsOnly("Match");
+            assertThat(first.getTotalElements()).isEqualTo(13);
+            assertThat(first.getTotalPages()).isEqualTo(2);
+            assertThat(last.getContent()).extracting(Issue::getGithubId).containsExactly(213L);
+        }
+
+        @Test
+        void combinesFilterGroupsAndMatchesAnySelectionWithinEachGroup() {
+            var other = persistRepository(3L, "other", "test-repo-java", "Java");
+            persistIssue(301L, javaRepo, 1, "First", "open", List.of("bug", "Good First Issue"), "");
+            persistIssue(302L, pythonRepo, 1, "Second", "open", List.of("Difficulty: Advanced", "bug"), "");
+            persistIssue(303L, other, 1, "Wrong owner", "open", List.of("bug", "beginner"), "");
+            persistIssue(304L, javaRepo, 2, "Wrong level", "open", List.of("bug", "not advanced"), "");
+            persistIssue(305L, pythonRepo, 2, "Wrong label", "open", List.of("advanced"), "");
+            entityManager.clear();
+
+            var filters = new IssueFilters(List.of("Python", "JAVA"),
+                    List.of("TEST-ORG-1/test-repo-java", "test-org-2/test-repo-python"),
+                    List.of("Advanced", "Beginner"), "bug", null);
+            var result = issueRepository.findAll(IssueSpecification.withFilters(filters), PageRequest.of(0, 1));
+            assertThat(result.getTotalElements()).isEqualTo(2);
+            assertThat(result.getTotalPages()).isEqualTo(2);
+        }
+
+        @Test
         @DisplayName("withFilters() composes all specifications together")
         void withFilters_shouldCombineAllPredicates() {
             // Target match: open, Java, label good-first-issue, search "atomiccache"
@@ -161,7 +216,8 @@ class IssueRepositoryTest {
             entityManager.clear();
 
             Page<Issue> result = issueRepository.findAll(
-                    IssueSpecification.withFilters(TEST_LANG_JAVA, TEST_LABEL, "atomiccache"),
+                    IssueSpecification.withFilters(
+                            new IssueFilters(List.of(TEST_LANG_JAVA), null, null, TEST_LABEL, "atomiccache")),
                     PageRequest.of(0, 10));
 
             assertThat(result.getContent()).hasSize(1);

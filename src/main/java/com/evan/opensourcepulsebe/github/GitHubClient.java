@@ -2,6 +2,7 @@ package com.evan.opensourcepulsebe.github;
 
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
 import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepositorySearchResponse;
 import com.evan.opensourcepulsebe.github.dto.GitHubSearchResponse;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -21,6 +22,14 @@ import java.util.List;
 public interface GitHubClient {
 
     // ── Scheduled bulk fetch ─────────────────────────────────────────────
+
+    @GetExchange("/search/repositories")
+    GitHubRepositorySearchResponse searchRepositories(
+            @RequestParam("q") String query,
+            @RequestParam("sort") String sort,
+            @RequestParam("order") String order,
+            @RequestParam("per_page") int perPage
+    );
 
     /**
      * Searches for beginner-friendly open issues on popular repos.

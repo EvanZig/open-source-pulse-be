@@ -25,7 +25,11 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
     // Spring Data generates: SELECT * FROM issues WHERE github_id IN (?, ?, ?, ...)
     List<Issue> findAllByGithubIdIn(Collection<Long> githubIds);
 
-    List<Issue> findByRepositoryIdOrderByCreatedAtDesc(Long repositoryId);
+    @EntityGraph(attributePaths = {"repository"})
+    Optional<Issue> findByIdAndRepositoryStarsGreaterThanEqual(Long id, long minStars);
+
+    List<Issue> findByRepositoryIdAndRepositoryStarsGreaterThanEqualOrderByCreatedAtDesc(
+            Long repositoryId, long minStars);
 
     @Override
     @EntityGraph(attributePaths = {"repository"})

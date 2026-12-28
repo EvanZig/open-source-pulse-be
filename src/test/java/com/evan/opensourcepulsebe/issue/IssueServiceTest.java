@@ -74,7 +74,8 @@ class IssueServiceTest {
             when(issueMapper.toSummaryResponse(issue)).thenReturn(dto);
 
             PagedResponse<IssueSummaryResponse> result =
-                    issueService.searchIssues("java", "good first issue", null, pageable);
+                    issueService.searchIssues(new IssueFilters(List.of("java"), null, null,
+                            "good first issue", null), pageable);
 
             assertThat(result.content()).containsExactly(dto);
             assertThat(result.totalElements()).isEqualTo(1);
@@ -91,7 +92,7 @@ class IssueServiceTest {
                     .thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
             PagedResponse<IssueSummaryResponse> result =
-                    issueService.searchIssues(null, null, "nothing-matches", pageable);
+                    issueService.searchIssues(new IssueFilters(null, null, null, null, "nothing-matches"), pageable);
 
             assertThat(result.content()).isEmpty();
             assertThat(result.totalElements()).isZero();
@@ -109,7 +110,7 @@ class IssueServiceTest {
         void found() {
             Issue issue = issue(42L, 4200L);
             IssueSummaryResponse dto = summary(42L, 4200L);
-            when(issueRepository.findById(42L)).thenReturn(Optional.of(issue));
+            when(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(42L, 1000L)).thenReturn(Optional.of(issue));
             when(issueMapper.toSummaryResponse(issue)).thenReturn(dto);
 
             assertThat(issueService.findById(42L)).isEqualTo(dto);
@@ -118,7 +119,7 @@ class IssueServiceTest {
         @Test
         @DisplayName("throws ResourceNotFoundException when the issue does not exist")
         void notFound() {
-            when(issueRepository.findById(99L)).thenReturn(Optional.empty());
+            when(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(99L, 1000L)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> issueService.findById(99L))
                     .isInstanceOf(ResourceNotFoundException.class)
@@ -183,6 +184,19 @@ class IssueServiceTest {
             verify(issueRepository).saveAll(savedIssuesCaptor.capture());
             assertThat(savedIssuesCaptor.getValue()).isEmpty();
             verify(issueMapper, never()).toEntity(any(), any());
+        }
+
+        @Test
+        void smallRepositoryCannotInsertOrRenewAnIssue() {
+            repo.setStars(999L);
+            GitHubIssueItem item = gitHubItem(500L, "facebook/react");
+            when(issueRepository.findAllByGithubIdIn(anyCollection())).thenReturn(List.of());
+
+            issueService.upsertAll(List.of(item), repoCache, SEEN_AT);
+
+            verify(issueRepository).saveAll(savedIssuesCaptor.capture());
+            assertThat(savedIssuesCaptor.getValue()).isEmpty();
+            verify(issueRepository, never()).touchLastSeenAt(anyCollection(), any());
         }
 
         @Test

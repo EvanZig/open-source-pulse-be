@@ -30,6 +30,28 @@ class GitHubClientConfigTest {
     private final GitHubClientConfig config = new GitHubClientConfig();
 
     @Test
+    void repositorySearchMapsStarCountsAndOwner() {
+        RestClient.Builder builder = RestClient.builder();
+        MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
+        GitHubClient client = config.createGitHubClient(builder, "");
+        server.expect(request -> {
+            assertThat(request.getURI().getPath()).isEqualTo("/search/repositories");
+            assertThat(request.getURI().getQuery()).contains("q=stars:>=1000 archived:false", "sort=stars",
+                    "order=desc", "per_page=100");
+        }).andRespond(withSuccess("""
+                {"total_count": 1, "incomplete_results": false, "items": [
+                  {"id": 7, "owner":{"login":"org"}, "name":"project", "stargazers_count":1000}
+                ]}
+                """, MediaType.APPLICATION_JSON));
+
+        var result = client.searchRepositories("stars:>=1000 archived:false", "stars", "desc", 100);
+        assertThat(result.incompleteResults()).isFalse();
+        assertThat(result.items().getFirst().stargazersCount()).isEqualTo(1000L);
+        assertThat(result.items().getFirst().owner().login()).isEqualTo("org");
+        server.verify();
+    }
+
+    @Test
     @DisplayName("Sends Bearer Authorization and GitHub API headers when token is configured")
     void withToken_sendsAuthorizationAndStandardHeaders() {
         RestClient.Builder builder = RestClient.builder();

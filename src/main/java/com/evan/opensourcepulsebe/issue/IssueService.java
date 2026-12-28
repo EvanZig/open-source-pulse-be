@@ -21,6 +21,8 @@ import java.time.Instant;
 import java.util.*;
 import java.util.stream.Collectors;
 
+import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
+
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -31,8 +33,8 @@ public class IssueService {
 
     @Cacheable(cacheNames = CacheNames.ISSUE_SEARCH, keyGenerator = IssueSearchKeyGenerator.BEAN_NAME)
     @Transactional(readOnly = true)
-    public PagedResponse<IssueSummaryResponse> searchIssues(String language, String label, String search, Pageable pageable) {
-        Specification<Issue> spec = IssueSpecification.withFilters(language, label, search);
+    public PagedResponse<IssueSummaryResponse> searchIssues(IssueFilters filters, Pageable pageable) {
+        Specification<Issue> spec = IssueSpecification.withFilters(filters);
         Page<IssueSummaryResponse> page = issueRepository.findAll(spec, pageable)
                 .map(issueMapper::toSummaryResponse);
         return PagedResponse.from(page);
@@ -41,7 +43,7 @@ public class IssueService {
     @Cacheable(cacheNames = CacheNames.ISSUE_BY_ID, key = "#id")
     @Transactional(readOnly = true)
     public IssueSummaryResponse findById(Long id) {
-        return issueRepository.findById(id)
+        return issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(id, MIN_FEED_STARS)
                 .map(issueMapper::toSummaryResponse)
                 .orElseThrow(() -> new ResourceNotFoundException("Issue not found with id: " + id));
     }
@@ -62,11 +64,11 @@ public class IssueService {
         List<Issue> toSave = new ArrayList<>(items.size());
 
         for (GitHubIssueItem dto : items) {
-            String repoKey = extractRepoKey(dto.repositoryUrl());
+            String repoKey = dto.repositoryKey();
             GitHubRepository repository = repoCache.get(repoKey);
 
-            if (repository == null) {
-                log.warn("Skipping issue {} — could not resolve repository: {}",
+            if (repository == null || repository.getStars() < MIN_FEED_STARS) {
+                log.warn("Skipping issue {} — ineligible or unknown repository: {}",
                         dto.id(), dto.repositoryUrl());
                 continue;
             }
@@ -75,6 +77,7 @@ public class IssueService {
             if (existingMap.containsKey(dto.id())) {
                 issue = existingMap.get(dto.id());
                 issueMapper.updateEntityFromDto(dto, issue);
+                issue.setRepository(repository);
             } else {
                 issue = issueMapper.toEntity(dto, repository);
             }
@@ -84,8 +87,9 @@ public class IssueService {
 
         issueRepository.saveAll(toSave);
 
-        if (!incomingGithubIds.isEmpty()) {
-            issueRepository.touchLastSeenAt(incomingGithubIds, seenAt);
+        if (!toSave.isEmpty()) {
+            Set<Long> savedIds = toSave.stream().map(Issue::getGithubId).collect(Collectors.toSet());
+            issueRepository.touchLastSeenAt(savedIds, seenAt);
         }
 
         int updatedCount = (int) toSave.stream()
@@ -106,11 +110,8 @@ public class IssueService {
 
     @Transactional(readOnly = true)
     public List<Issue> findByRepositoryId(Long repositoryId) {
-        return issueRepository.findByRepositoryIdOrderByCreatedAtDesc(repositoryId);
+        return issueRepository.findByRepositoryIdAndRepositoryStarsGreaterThanEqualOrderByCreatedAtDesc(
+                repositoryId, MIN_FEED_STARS);
     }
 
-    private String extractRepoKey(String repositoryUrl) {
-        String[] parts = repositoryUrl.split("/");
-        return parts[parts.length - 2] + "/" + parts[parts.length - 1];
-    }
 }

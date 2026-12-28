@@ -3,11 +3,14 @@ package com.evan.opensourcepulsebe.issue;
 import com.evan.opensourcepulsebe.common.dto.PagedResponse;
 import com.evan.opensourcepulsebe.issue.dto.IssueSummaryResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/issues")
@@ -18,12 +21,19 @@ public class IssueController {
 
     @GetMapping
     public ResponseEntity<PagedResponse<IssueSummaryResponse>> getIssues(
-            @RequestParam(required = false) String language,
+            @RequestParam(required = false) List<String> language,
+            @RequestParam(required = false) List<String> repo,
+            @RequestParam(required = false) List<String> difficulty,
             @RequestParam(required = false) String label,
             @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "githubCreatedAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        PagedResponse<IssueSummaryResponse> issues = issueService.searchIssues(language, label, search, pageable);
-        return ResponseEntity.ok(issues);
+        var filters = new IssueFilters(language, repo, difficulty, label, search);
+        // Issues can share an update timestamp. Break ties consistently across page boundaries.
+        if (pageable.getSort().getOrderFor("id") == null) {
+            pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+                    pageable.getSort().and(Sort.by(Sort.Direction.DESC, "id")));
+        }
+        return ResponseEntity.ok(issueService.searchIssues(filters, pageable));
     }
 
     @GetMapping("/{id}")

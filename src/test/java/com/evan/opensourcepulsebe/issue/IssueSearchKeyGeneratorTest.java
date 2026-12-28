@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -19,27 +20,30 @@ class IssueSearchKeyGeneratorTest {
     @DisplayName("Normalizes language and search case-insensitively while preserving label case")
     void generate_normalizesFiltersAndIncludesPaging() throws Exception {
         Method method = IssueService.class.getMethod(
-                "searchIssues", String.class, String.class, String.class, Pageable.class);
+                "searchIssues", IssueFilters.class, Pageable.class);
         Pageable pageable = PageRequest.of(1, 20, Sort.by(Sort.Direction.DESC, "githubCreatedAt"));
 
-        Object key = generator.generate(new Object(), method, "  Java ", " Good First Issue ", "  Docker ", pageable);
-
-        assertThat(key).isEqualTo("lang=java|label=Good First Issue|q=docker|page=1|size=20|sort=githubCreatedAt: DESC");
+        var filters = new IssueFilters(List.of("Rust", "  Java ", "rust"), List.of("Org/Repo"),
+                List.of("Beginner"), " Good First Issue ", "  Docker ");
+        Object key = generator.generate(new Object(), method, filters, pageable);
+        assertThat(key).isEqualTo("lang=java,rust|repo=org%2Frepo|difficulty=beginner"
+                + "|label=Good+First+Issue|q=docker|page=1|size=20|sort=githubCreatedAt: DESC");
     }
 
     @Test
     @DisplayName("Treats null and blank filters identically")
     void generate_treatsNullAndBlankEqually() throws Exception {
         Method method = IssueService.class.getMethod(
-                "searchIssues", String.class, String.class, String.class, Pageable.class);
+                "searchIssues", IssueFilters.class, Pageable.class);
         Pageable pageable = PageRequest.of(0, 10);
 
-        Object nullKey = generator.generate(new Object(), method, null, null, null, pageable);
-        Object blankKey = generator.generate(new Object(), method, "   ", "", " \t ", pageable);
+        var blank = new IssueFilters(List.of("   "), List.of(""), List.of(), "", " \t ");
+        Object nullKey = generator.generate(new Object(), method, IssueFilters.NONE, pageable);
+        Object blankKey = generator.generate(new Object(), method, blank, pageable);
 
         assertThat(nullKey)
                 .isEqualTo(blankKey)
-                .isEqualTo("lang=|label=|q=|page=0|size=10|sort=UNSORTED");
+                .isEqualTo("lang=|repo=|difficulty=|label=|q=|page=0|size=10|sort=UNSORTED");
     }
 
     @Test
@@ -52,7 +56,7 @@ class IssueSearchKeyGeneratorTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(IssueSearchKeyGenerator.BEAN_NAME);
 
-        assertThatThrownBy(() -> generator.generate(target, method, "java", "bug", "q", "not-a-pageable"))
+        assertThatThrownBy(() -> generator.generate(target, method, IssueFilters.NONE, "not-a-pageable"))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining(IssueSearchKeyGenerator.BEAN_NAME);
     }

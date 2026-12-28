@@ -4,32 +4,58 @@ import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.util.List;
+import java.util.Locale;
+import java.util.stream.Collectors;
+
+import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
+
 public final class IssueSpecification {
 
     private IssueSpecification() {
     }
 
-    public static Specification<Issue> withFilters(String language, String label, String search) {
+    public static Specification<Issue> withFilters(IssueFilters filters) {
         return Specification
                 .where(isOpen())
-                .and(hasLanguage(language))
-                .and(hasLabel(label))
-                .and(containsSearchText(search));
+                .and((root, query, cb) -> cb.ge(root.get("repository").get("stars"), MIN_FEED_STARS))
+                .and(hasLanguage(filters.languages()))
+                .and(inRepositories(filters.repositories()))
+                .and(hasDifficulty(filters.difficulties()))
+                .and(hasLabel(filters.label()))
+                .and(containsSearchText(filters.search()));
     }
 
     public static Specification<Issue> isOpen() {
         return (root, query, cb) -> cb.equal(cb.lower(root.get("state")), "open");
     }
 
-    public static Specification<Issue> hasLanguage(String language) {
+    public static Specification<Issue> hasLanguage(List<String> languages) {
+        if (languages.isEmpty()) return Specification.unrestricted();
+        return (root, query, cb) -> cb.lower(root.get("repository").get("language")).in(languages);
+    }
+
+    private static Specification<Issue> inRepositories(List<String> repositories) {
+        if (repositories.isEmpty()) return Specification.unrestricted();
         return (root, query, cb) -> {
-            if (language == null || language.isBlank()) {
-                return null;
-            }
-            return cb.equal(
-                    cb.lower(root.join("repository").get("language")),
-                    language.trim().toLowerCase());
+            var repo = root.get("repository");
+            Expression<String> fullName = cb.concat(cb.concat(repo.get("owner"), "/"), repo.get("name"));
+            return cb.lower(fullName).in(repositories);
         };
+    }
+
+    private static Specification<Issue> hasDifficulty(List<String> difficulties) {
+        if (difficulties.isEmpty()) return Specification.unrestricted();
+        // PostgreSQL's 'in' flags match case-insensitively, one complete label per line.
+        String pattern = difficulties.stream().map(level -> switch (level) {
+            case "beginner" -> "good[ -]first[ -]issue|(difficulty[:/] *)?beginner";
+            case "intermediate" -> "(difficulty[:/] *)?intermediate";
+            case "advanced" -> "(difficulty[:/] *)?advanced";
+            default -> throw new IllegalArgumentException("Unknown difficulty: " + level);
+        }).collect(Collectors.joining("|", "^(", ")$"));
+        return (root, query, cb) -> cb.isTrue(cb.function("regexp_like", Boolean.class,
+                cb.function("array_to_string", String.class, root.get("labels"), cb.literal("\n")),
+                cb.literal(pattern), cb.literal("in")));
     }
 
     /**
@@ -55,7 +81,7 @@ public final class IssueSpecification {
             if (search == null || search.isBlank()) {
                 return null;
             }
-            String pattern = "%" + search.trim().toLowerCase() + "%";
+            String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
             Predicate titleMatch = cb.like(cb.lower(root.get("title")), pattern);
             Predicate bodyMatch = cb.like(cb.lower(root.get("bodySnippet")), pattern);
             return cb.or(titleMatch, bodyMatch);

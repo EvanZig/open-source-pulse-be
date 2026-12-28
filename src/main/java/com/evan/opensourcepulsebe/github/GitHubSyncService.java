@@ -3,6 +3,7 @@ package com.evan.opensourcepulsebe.github;
 import com.evan.opensourcepulsebe.exception.GitHubApiException;
 import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepositorySearchResponse;
 import com.evan.opensourcepulsebe.github.dto.GitHubSearchResponse;
 import com.evan.opensourcepulsebe.issue.IssueService;
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
@@ -12,12 +13,16 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
+
+import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
 
 @Slf4j
 @Service
@@ -28,13 +33,12 @@ public class GitHubSyncService {
     private final GitHubRepositoryService repositoryService;
     private final IssueService issueService;
 
-    @Value("${github.api.token:}")
-    private String githubApiToken;
-
     @Value("${app.sync.stale-retention-days:7}")
     private int staleRetentionDays;
 
-    private static final String SEARCH_QUERY = "is:issue is:open no:assignee stars:>=1000 comments:1..10";
+    private static final String REPOSITORY_QUERY = "stars:>=" + MIN_FEED_STARS + " archived:false is:public fork:false";
+    private static final String ISSUE_QUERY = "is:issue is:open no:assignee comments:1..10 ";
+    private static final int REPOSITORIES_PER_SEARCH = 10;
 
     private static final int MAX_PAGES = 10;
     private static final int PER_PAGE = 100;
@@ -44,42 +48,39 @@ public class GitHubSyncService {
 
     @Scheduled(fixedRate = 6 * 60 * 60 * 1000, initialDelay = 10_000)
     public void syncBeginnerFriendlyIssues() {
-        boolean authenticated = githubApiToken != null && !githubApiToken.isBlank();
-        if (authenticated) {
-            log.info("Starting scheduled GitHub sync WITH token (length={})", githubApiToken.length());
-        } else {
-            log.warn("Starting scheduled GitHub sync WITHOUT token — Search API limit is 10 req/min");
-        }
-
         Instant syncStartedAt = Instant.now();
 
         try {
-            FetchResult result = fetchAllPages();
-            List<GitHubIssueItem> allIssues = result.issues();
-
-            if (allIssues.isEmpty()) {
-                log.info("No issues found from GitHub.");
+            GitHubRepositorySearchResponse discovery = withRateLimitRetry(() ->
+                    gitHubClient.searchRepositories(REPOSITORY_QUERY, "stars", "desc", PER_PAGE));
+            if (discovery == null || discovery.items() == null || discovery.items().isEmpty()) {
+                log.warn("No repositories discovered; keeping the previous feed.");
                 return;
             }
 
-            // 1. Resolve unique repositories once for the entire batch
-            Map<String, GitHubRepository> repoCache = resolveRepositories(allIssues);
+            Map<String, GitHubRepository> repositories = new LinkedHashMap<>();
+            for (GitHubRepository repo : repositoryService.refreshDiscovered(discovery.items())) {
+                if (repo.getStars() >= MIN_FEED_STARS) {
+                    String key = (repo.getOwner() + "/" + repo.getName()).toLowerCase(Locale.ROOT);
+                    repositories.put(key, repo);
+                }
+            }
+            FetchResult result = fetchIssues(new ArrayList<>(repositories.keySet()));
+            if (result.issues().isEmpty()) {
+                log.info("No eligible issues returned; keeping the previous feed.");
+                return;
+            }
 
-            // 2. Single batch SQL upsert + single Redis cache eviction
-            issueService.upsertAll(allIssues, repoCache, syncStartedAt);
-
-            // 3. Smart prune:
-            // - Full sync: immediately prune closed/assigned issues not seen in this run (cutoff = syncStartedAt).
-            // - Partial sync fallback: only prune issues older than the retention window (e.g. 7 days) to avoid data loss.
-            if (result.complete()) {
+            issueService.upsertAll(result.issues(), repositories, syncStartedAt);
+            if (!discovery.incompleteResults() && result.complete()) {
                 int pruned = issueService.deleteStaleIssues(syncStartedAt);
-                log.info("Full sync complete. Processed {} issues, immediately pruned {} closed/assigned issues.",
-                        allIssues.size(), pruned);
+                log.info("Feed refreshed with {} issues; pruned {} outside the snapshot.",
+                        result.issues().size(), pruned);
             } else {
                 Instant fallbackCutoff = syncStartedAt.minus(staleRetentionDays, ChronoUnit.DAYS);
                 int pruned = issueService.deleteStaleIssues(fallbackCutoff);
                 log.warn("Partial sync complete. Processed {} issues before stopping; pruned {} issues older than {} days.",
-                        allIssues.size(), pruned, staleRetentionDays);
+                        result.issues().size(), pruned, staleRetentionDays);
             }
 
         } catch (Exception e) {
@@ -87,30 +88,53 @@ public class GitHubSyncService {
         }
     }
 
-    private FetchResult fetchAllPages() {
+    private FetchResult fetchIssues(List<String> repositories) {
+        // Search each group once before spending any remaining requests on later pages.
+        Queue<IssueSearch> pending = new ArrayDeque<>();
+        for (int start = 0; start < repositories.size(); start += REPOSITORIES_PER_SEARCH) {
+            int end = Math.min(start + REPOSITORIES_PER_SEARCH, repositories.size());
+            pending.add(new IssueSearch(repositories.subList(start, end), 1));
+        }
         Map<Long, GitHubIssueItem> allIssues = new LinkedHashMap<>();
+        boolean complete = true;
 
-        for (int page = 1; page <= MAX_PAGES; page++) {
-            pauseBeforeNextPage(page);
-
+        for (int request = 1; request <= MAX_PAGES && !pending.isEmpty(); request++) {
+            pauseBeforeNextPage(request);
+            IssueSearch search = pending.remove();
             GitHubSearchResponse response;
             try {
-                response = fetchPage(page);
-            } catch (GitHubApiException e) {
-                if (allIssues.isEmpty()) {
-                    throw e;
-                }
-                log.warn("Stopping at page {} ({}). Persisting {} issues already fetched.",
-                        page, e.getMessage(), allIssues.size());
-                return new FetchResult(new ArrayList<>(allIssues.values()), false);
-            }
-
-            if (!appendPageItems(response, page, allIssues)) {
+                response = withRateLimitRetry(() ->
+                        gitHubClient.searchOpenIssues(search.query(), "interactions", "desc", PER_PAGE, search.page()));
+            } catch (GitHubRateLimitException e) {
+                log.warn("Stopping issue searches after rate limit: {}", e.getMessage());
+                complete = false;
                 break;
+            } catch (GitHubApiException | RestClientException e) {
+                log.warn("Skipping failed issue search for {}: {}", search.repositories(), e.getMessage());
+                complete = false;
+                continue;
+            }
+            if (response == null || response.items() == null) {
+                complete = false;
+                continue;
+            }
+            if (Boolean.TRUE.equals(response.incompleteResults())) {
+                complete = false;
+            }
+            for (GitHubIssueItem item : response.items()) {
+                if (search.repositories().contains(item.repositoryKey())) {
+                    allIssues.putIfAbsent(item.id(), item);
+                } else {
+                    complete = false;
+                }
+            }
+            if (!response.items().isEmpty() &&
+                    (response.totalCount() == null || search.page() * PER_PAGE < response.totalCount())) {
+                pending.add(new IssueSearch(search.repositories(), search.page() + 1));
             }
         }
 
-        return new FetchResult(new ArrayList<>(allIssues.values()), true);
+        return new FetchResult(new ArrayList<>(allIssues.values()), complete);
     }
 
     private void pauseBeforeNextPage(int page) {
@@ -121,37 +145,21 @@ public class GitHubSyncService {
         }
     }
 
-    /**
-     * Appends the current page's issues into {@code allIssues}.
-     *
-     * @return {@code true} if there are more pages to fetch, {@code false} if pagination is complete.
-     */
-    private boolean appendPageItems(GitHubSearchResponse response, int page, Map<Long, GitHubIssueItem> allIssues) {
-        List<GitHubIssueItem> pageItems = response.items();
-        if (pageItems == null || pageItems.isEmpty()) {
-            return false;
+    private record IssueSearch(List<String> repositories, int page) {
+        String query() {
+            return ISSUE_QUERY + repositories.stream().map(repo -> "repo:" + repo).collect(Collectors.joining(" "));
         }
-
-        pageItems.forEach(item -> allIssues.putIfAbsent(item.id(), item));
-
-        int reportedTotal = response.totalCount() != null ? response.totalCount() : 0;
-        log.info("Fetched page {}: {} issues (unique so far: {}, GitHub total_count: {})",
-                page, pageItems.size(), allIssues.size(), reportedTotal);
-
-        int maxResults = MAX_PAGES * PER_PAGE;
-        int fetchCap = reportedTotal > 0 ? Math.min(reportedTotal, maxResults) : maxResults;
-        return (page * PER_PAGE) < fetchCap && allIssues.size() < fetchCap;
     }
 
-    private GitHubSearchResponse fetchPage(int page) {
+    private <T> T withRateLimitRetry(Supplier<T> request) {
         int attempt = 0;
         while (true) {
             attempt++;
             try {
-                return gitHubClient.searchOpenIssues(SEARCH_QUERY, "interactions", "desc", PER_PAGE, page);
+                return request.get();
             } catch (GitHubRateLimitException e) {
                 if (attempt >= MAX_PAGE_RETRIES) {
-                    log.warn("Exceeded max retries ({}) on page {}: {}", MAX_PAGE_RETRIES, page, e.getMessage());
+                    log.warn("Exceeded max search attempts ({}): {}", MAX_PAGE_RETRIES, e.getMessage());
                     throw e;
                 }
                 Duration wait = Duration.between(Instant.now(), e.getRetryAt()).plusSeconds(2);
@@ -159,51 +167,18 @@ public class GitHubSyncService {
                     wait = Duration.ofSeconds(60);
                 }
                 if (wait.compareTo(MAX_RATE_LIMIT_WAIT) > 0) {
-                    log.warn("Rate limit wait duration ({}s) exceeds maximum allowed ({}s). Aborting page {}.",
-                            wait.toSeconds(), MAX_RATE_LIMIT_WAIT.toSeconds(), page);
+                    log.warn("Rate limit wait duration ({}s) exceeds maximum allowed ({}s).",
+                            wait.toSeconds(), MAX_RATE_LIMIT_WAIT.toSeconds());
                     throw e;
                 }
-                log.info("Rate limited on page {} (attempt {}/{}). Waiting {}s before retrying...",
-                        page, attempt, MAX_PAGE_RETRIES, wait.toSeconds());
+                log.info("Rate limited (attempt {}/{}). Waiting {}s before retrying...",
+                        attempt, MAX_PAGE_RETRIES, wait.toSeconds());
                 sleep(wait.toMillis());
             }
         }
     }
 
     private record FetchResult(List<GitHubIssueItem> issues, boolean complete) {
-    }
-
-    private Map<String, GitHubRepository> resolveRepositories(List<GitHubIssueItem> items) {
-        Set<String> uniqueRepoKeys = items.stream()
-                .map(item -> extractRepoKey(item.repositoryUrl()))
-                .collect(Collectors.toSet());
-
-        Map<String, GitHubRepository> cache = new HashMap<>();
-
-        for (String repoKey : uniqueRepoKeys) {
-            String[] parts = repoKey.split("/");
-            String owner = parts[0];
-            String name = parts[1];
-
-            try {
-                GitHubRepository repo = repositoryService.findOrFetchByOwnerAndName(owner, name);
-                cache.put(repoKey, repo);
-            } catch (Exception e) {
-                log.warn("Failed to resolve repository {}: {}", repoKey, e.getMessage());
-            }
-        }
-
-        log.info("Resolved {} unique repositories.", cache.size());
-        return cache;
-    }
-
-    // ─────────────────────────────────────────────────────────────────────
-    // Utility
-    // ─────────────────────────────────────────────────────────────────────
-
-    private String extractRepoKey(String repositoryUrl) {
-        String[] parts = repositoryUrl.split("/");
-        return parts[parts.length - 2] + "/" + parts[parts.length - 1];
     }
 
     void sleep(long millis) {

@@ -34,8 +34,9 @@ public class CacheConfig implements CachingConfigurer {
         return builder -> {
             RedisCacheConfiguration defaults = builder.cacheDefaults();
             builder
-                    .cacheWriter(RedisCacheWriter.nonLockingRedisCacheWriter(
-                            connectionFactory, BatchStrategies.scan(1000)))
+                    // Finish eviction before a post-sync read can reuse an old page or issue.
+                    .cacheWriter(RedisCacheWriter.create(connectionFactory, writer ->
+                            writer.batchStrategy(BatchStrategies.scan(1000)).immediateWrites()))
                     .transactionAware()
                     .disableCreateOnMissingCache()
                     .withCacheConfiguration(CacheNames.ISSUE_SEARCH,

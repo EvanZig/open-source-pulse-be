@@ -3,6 +3,8 @@ package com.evan.opensourcepulsebe.github;
 import com.evan.opensourcepulsebe.exception.GitHubApiException;
 import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepositorySearchResponse;
 import com.evan.opensourcepulsebe.github.dto.GitHubSearchResponse;
 import com.evan.opensourcepulsebe.issue.IssueService;
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
@@ -21,6 +23,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -59,8 +62,27 @@ class GitHubSyncServiceTest {
                 recordedSleeps.add(millis);
             }
         };
-        ReflectionTestUtils.setField(syncService, "githubApiToken", "ghp_test_token");
         ReflectionTestUtils.setField(syncService, "staleRetentionDays", 7);
+    }
+
+    private void discover(GitHubRepository... repositories) {
+        List<GitHubRepoItem> items = List.of(repositories).stream()
+                .map(repo -> new GitHubRepoItem(repo.getGithubId(), repo.getName(),
+                        repo.getOwner() + "/" + repo.getName(), repo.getHtmlUrl(), null,
+                        repo.getLanguage(), repo.getStars(), 10, new GitHubRepoItem.GitHubOwnerItem(repo.getOwner())))
+                .toList();
+        when(gitHubClient.searchRepositories("stars:>=1000 archived:false is:public fork:false", "stars", "desc", 100))
+                .thenReturn(new GitHubRepositorySearchResponse(false, items));
+        when(repositoryService.refreshDiscovered(items)).thenReturn(List.of(repositories));
+    }
+
+    @Test
+    void emptyDiscovery_neverSearchesAllGitHubOrPrunes() {
+        when(gitHubClient.searchRepositories(anyString(), anyString(), anyString(), anyInt()))
+                .thenReturn(new GitHubRepositorySearchResponse(false, List.of()));
+        syncService.syncBeginnerFriendlyIssues();
+        verify(gitHubClient, never()).searchOpenIssues(anyString(), anyString(), anyString(), anyInt(), anyInt());
+        verifyNoInteractions(repositoryService, issueService);
     }
 
     @Test
@@ -70,17 +92,17 @@ class GitHubSyncServiceTest {
         GitHubIssueItem item2 = issueItem(2L, "spring-projects/spring-boot");
         GitHubRepository repo = repo("spring-projects", "spring-boot");
 
-        when(gitHubClient.searchOpenIssues(anyString(), eq("interactions"), eq("desc"), eq(100), eq(1)))
+        discover(repo);
+        when(gitHubClient.searchOpenIssues("is:issue is:open no:assignee comments:1..10 repo:spring-projects/spring-boot",
+                "interactions", "desc", 100, 1))
                 .thenReturn(new GitHubSearchResponse(2, false, List.of(item1, item2)));
-        when(repositoryService.findOrFetchByOwnerAndName("spring-projects", "spring-boot"))
-                .thenReturn(repo);
         when(issueService.deleteStaleIssues(any(Instant.class))).thenReturn(4);
 
         Instant before = Instant.now();
         syncService.syncBeginnerFriendlyIssues();
         Instant after = Instant.now();
 
-        verify(repositoryService, times(1)).findOrFetchByOwnerAndName("spring-projects", "spring-boot");
+        verify(repositoryService).refreshDiscovered(anyList());
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<List<GitHubIssueItem>> issuesCaptor = ArgumentCaptor.forClass(List.class);
@@ -102,7 +124,7 @@ class GitHubSyncServiceTest {
     @Test
     @DisplayName("Multi-page sync pauses between pages, deduplicates by issue id, and stops when total reached")
     void fullSync_multiPage_deduplicatesAndPausesBetweenPages() {
-        ReflectionTestUtils.setField(syncService, "githubApiToken", "");
+        discover(repo("facebook", "react"));
         GitHubIssueItem page1Item = issueItem(10L, "facebook/react");
         GitHubIssueItem duplicateItem = issueItem(10L, "facebook/react");
         GitHubIssueItem page2Item = issueItem(11L, "facebook/react");
@@ -111,8 +133,6 @@ class GitHubSyncServiceTest {
                 .thenReturn(new GitHubSearchResponse(150, false, List.of(page1Item)));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(2)))
                 .thenReturn(new GitHubSearchResponse(150, false, List.of(duplicateItem, page2Item)));
-        when(repositoryService.findOrFetchByOwnerAndName("facebook", "react"))
-                .thenReturn(repo("facebook", "react"));
 
         syncService.syncBeginnerFriendlyIssues();
 
@@ -125,25 +145,27 @@ class GitHubSyncServiceTest {
     }
 
     @Test
-    @DisplayName("Empty first page exits early without calling repository or issue services")
+    @DisplayName("Empty first page preserves the previous issue snapshot")
     void emptyFirstPage_exitsEarly() {
+        discover(repo("owner", "repo"));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
                 .thenReturn(new GitHubSearchResponse(0, false, List.of()));
 
         syncService.syncBeginnerFriendlyIssues();
 
-        verifyNoInteractions(repositoryService, issueService);
+        verifyNoInteractions(issueService);
     }
 
     @Test
     @DisplayName("API failure on page 1 aborts sync without persisting or pruning")
     void apiFailureOnFirstPage_abortsWithoutPersisting() {
+        discover(repo("owner", "repo"));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
                 .thenThrow(new GitHubApiException("502 Bad Gateway"));
 
         syncService.syncBeginnerFriendlyIssues();
 
-        verifyNoInteractions(repositoryService, issueService);
+        verifyNoInteractions(issueService);
     }
 
     @Test
@@ -154,8 +176,7 @@ class GitHubSyncServiceTest {
                 .thenReturn(new GitHubSearchResponse(200, false, List.of(item)));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(2)))
                 .thenThrow(new GitHubApiException("503 Service Unavailable"));
-        when(repositoryService.findOrFetchByOwnerAndName("torvalds", "linux"))
-                .thenReturn(repo("torvalds", "linux"));
+        discover(repo("torvalds", "linux"));
 
         syncService.syncBeginnerFriendlyIssues();
 
@@ -176,8 +197,7 @@ class GitHubSyncServiceTest {
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
                 .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().plusSeconds(10)))
                 .thenReturn(new GitHubSearchResponse(1, false, List.of(item)));
-        when(repositoryService.findOrFetchByOwnerAndName("owner", "repo"))
-                .thenReturn(repo("owner", "repo"));
+        discover(repo("owner", "repo"));
 
         syncService.syncBeginnerFriendlyIssues();
 
@@ -194,8 +214,7 @@ class GitHubSyncServiceTest {
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
                 .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().minusSeconds(10)))
                 .thenReturn(new GitHubSearchResponse(1, false, List.of(item)));
-        when(repositoryService.findOrFetchByOwnerAndName("owner", "repo"))
-                .thenReturn(repo("owner", "repo"));
+        discover(repo("owner", "repo"));
 
         syncService.syncBeginnerFriendlyIssues();
 
@@ -206,7 +225,7 @@ class GitHubSyncServiceTest {
     @Test
     @DisplayName("Rate limit wait exceeding max allowed duration aborts page without sleeping")
     void rateLimit_waitTooLong_abortsPage() {
-        when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
+        when(gitHubClient.searchRepositories(anyString(), anyString(), anyString(), eq(100)))
                 .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().plusSeconds(600)));
 
         syncService.syncBeginnerFriendlyIssues();
@@ -218,6 +237,7 @@ class GitHubSyncServiceTest {
     @Test
     @DisplayName("Rate limit exceeding max retries stops retrying after 3 attempts")
     void rateLimit_exceedsMaxRetries_abortsPage() {
+        discover(repo("owner", "repo"));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
                 .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().plusSeconds(5)));
 
@@ -225,30 +245,56 @@ class GitHubSyncServiceTest {
 
         verify(gitHubClient, times(3)).searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1));
         assertThat(recordedSleeps).hasSize(2);
-        verifyNoInteractions(repositoryService, issueService);
+        verifyNoInteractions(issueService);
     }
 
     @Test
-    @DisplayName("Repository resolution failure skips broken repo while still upserting remaining repos")
-    void repositoryResolutionFailure_skipsFailedRepoOnly() {
-        GitHubIssueItem goodItem = issueItem(40L, "good/repo");
+    @DisplayName("Rejects out-of-scope issues and excludes repositories below the inclusive star floor")
+    void onlyEligibleRepositoriesAreSearchedAndPersisted() {
+        GitHubIssueItem goodItem = issueItem(40L, "GOOD/repo");
         GitHubIssueItem badItem = issueItem(41L, "bad/repo");
         GitHubRepository goodRepo = repo("good", "repo");
-
-        when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
+        goodRepo.setStars(1000L);
+        GitHubRepository smallRepo = repo("bad", "repo");
+        smallRepo.setStars(999L);
+        discover(goodRepo, smallRepo);
+        when(gitHubClient.searchOpenIssues("is:issue is:open no:assignee comments:1..10 repo:good/repo",
+                "interactions", "desc", 100, 1))
                 .thenReturn(new GitHubSearchResponse(2, false, List.of(goodItem, badItem)));
-        when(repositoryService.findOrFetchByOwnerAndName("good", "repo")).thenReturn(goodRepo);
-        when(repositoryService.findOrFetchByOwnerAndName("bad", "repo"))
-                .thenThrow(new GitHubApiException("404 Not Found"));
 
         syncService.syncBeginnerFriendlyIssues();
 
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, GitHubRepository>> repoCacheCaptor = ArgumentCaptor.forClass(Map.class);
-        verify(issueService).upsertAll(anyList(), repoCacheCaptor.capture(), any(Instant.class));
+        verify(issueService).upsertAll(eq(List.of(goodItem)), repoCacheCaptor.capture(), any(Instant.class));
         assertThat(repoCacheCaptor.getValue())
                 .containsOnlyKeys("good/repo")
                 .containsEntry("good/repo", goodRepo);
+    }
+
+    @Test
+    void searchesEveryGroupBeforeLaterPagesAndRetainsOldIssuesOnIncompleteResults() {
+        discover(IntStream.rangeClosed(1, 11).mapToObj(i -> repo("org", "repo" + i))
+                .toArray(GitHubRepository[]::new));
+        GitHubIssueItem first = issueItem(1L, "org/repo1");
+        GitHubIssueItem second = issueItem(2L, "org/repo11");
+        when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), anyInt(), anyInt()))
+                .thenReturn(new GitHubSearchResponse(101, false, List.of(first)))
+                .thenReturn(new GitHubSearchResponse(1, true, List.of(second)))
+                .thenReturn(new GitHubSearchResponse(101, false, List.of(first)));
+
+        syncService.syncBeginnerFriendlyIssues();
+
+        ArgumentCaptor<String> queries = ArgumentCaptor.forClass(String.class);
+        verify(gitHubClient, times(3)).searchOpenIssues(queries.capture(), anyString(), anyString(), anyInt(), anyInt());
+        assertThat(queries.getAllValues().getFirst()).contains("repo:org/repo10").doesNotContain("repo:org/repo11");
+        assertThat(queries.getAllValues().get(1)).endsWith(" repo:org/repo11");
+        assertThat(queries.getAllValues().getLast()).isEqualTo(queries.getAllValues().getFirst());
+        ArgumentCaptor<Instant> started = ArgumentCaptor.forClass(Instant.class);
+        ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
+        verify(issueService).upsertAll(eq(List.of(first, second)), anyMap(), started.capture());
+        verify(issueService).deleteStaleIssues(cutoff.capture());
+        assertThat(Duration.between(cutoff.getValue(), started.getValue())).isEqualTo(Duration.ofDays(7));
     }
 
     @Test
@@ -259,8 +305,7 @@ class GitHubSyncServiceTest {
                 .thenReturn(new GitHubSearchResponse(null, false, List.of(page1Item)));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(2)))
                 .thenReturn(new GitHubSearchResponse(null, false, null));
-        when(repositoryService.findOrFetchByOwnerAndName("owner", "repo"))
-                .thenReturn(repo("owner", "repo"));
+        discover(repo("owner", "repo"));
 
         syncService.syncBeginnerFriendlyIssues();
 

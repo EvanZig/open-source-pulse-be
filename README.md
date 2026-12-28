@@ -7,17 +7,47 @@
 [![Redis](https://img.shields.io/badge/Redis-7-DC382D?logo=redis&logoColor=white)](https://redis.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-> A high-performance, automated backend service designed to discover, curate, and filter beginner-friendly open-source GitHub issues (`good first issue`, `help wanted`) across popular repositories.
+> A Spring Boot service that collects open, unassigned GitHub issues from popular public repositories.
+
+## How the feed is built
+
+The first sync starts 10 seconds after startup and repeats every six hours. To run without
+contacting GitHub, set `APP_SCHEDULING_ENABLED=false`.
+
+1. Search `/search/repositories` for up to 100 public, non-archived, non-fork repositories
+   with at least **1,000 stars**, ordered by stars. Refresh their metadata by GitHub ID,
+   including owner, name, language and star count.
+2. Search `/search/issues` in groups of ten repositories using `repo:` qualifiers. Keep
+   open, unassigned issues with 1–10 comments, ordered by interactions. Labels are optional.
+   The feed is a bounded snapshot: at most ten issue searches of 100 results each per run.
+3. Replace stale issues after a successful snapshot. On incomplete searches, retain unseen
+   issues for up to seven days; empty or failed runs do not clear the feed.
+
+The API also enforces the star floor in PostgreSQL **before** pagination and on ID lookups.
+Redis uses versioned issue caches so old, unrestricted results are not reused on upgrade.
+Repository refreshes, issue upserts and pruning invalidate both caches. No manual Redis flush
+or database reset is required. Allow roughly two minutes for the initial sync before checking
+`GET /api/v1/issues`.
 
 ## API Endpoints
 
 | Method | Endpoint | Description | Auth / Access |
 |---|---|---|---|
-| `GET` | `/api/v1/issues` | Search & filter open issues (language, label, keyword, pagination) | Public |
+| `GET` | `/api/v1/issues` | Search & filter open issues before pagination | Public |
 | `GET` | `/api/v1/issues/{id}` | Fetch a single issue by internal database ID | Public |
 | `GET` | `/actuator/health` | Application & PostgreSQL database health probe | Public |
 | `GET` | `/swagger-ui.html` | Interactive Swagger API documentation & test console | Public |
 | `GET` | `/v3/api-docs` | OpenAPI 3.0 JSON specification | Public |
+
+`GET /api/v1/issues?language=TypeScript,Rust&repo=org/web,org/core&page=0&size=12`
+returns the first 12 matches, with `totalElements` and `totalPages` for the filtered result.
+`language`, `repo` (`owner/name`) and `difficulty` accept comma-separated or repeated values.
+An issue must match any selected value within each group and all active groups. `label` is an
+exact, case-sensitive GitHub label; `search` checks the title and body snippet.
+
+Difficulty matches explicit `beginner`, `intermediate` or `advanced` labels, optionally prefixed
+with `difficulty:` or `difficulty/`, ignoring case. `good first issue` and `good-first-issue`
+also count as beginner. Unclassified issues appear when no difficulty filter is selected.
 
 ## Getting Started
 

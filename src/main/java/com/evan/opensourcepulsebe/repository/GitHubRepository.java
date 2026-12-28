@@ -17,6 +17,8 @@ import lombok.*;
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 public class GitHubRepository {
 
+    public static final long MIN_FEED_STARS = 1_000L;
+
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
