@@ -1,5 +1,6 @@
 package com.evan.opensourcepulsebe.issue;
 
+import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
 import org.springframework.data.jpa.domain.Specification;
@@ -81,10 +82,28 @@ public final class IssueSpecification {
             if (search == null || search.isBlank()) {
                 return null;
             }
-            String pattern = "%" + search.trim().toLowerCase(Locale.ROOT) + "%";
-            Predicate titleMatch = cb.like(cb.lower(root.get("title")), pattern);
-            Predicate bodyMatch = cb.like(cb.lower(root.get("bodySnippet")), pattern);
-            return cb.or(titleMatch, bodyMatch);
+            String pattern = likePattern(search);
+            var repo = root.get("repository");
+            Expression<String> fullName = cb.concat(cb.concat(repo.get("owner"), "/"), repo.get("name"));
+            Expression<String> labels = cb.function(
+                    "array_to_string", String.class, root.get("labels"), cb.literal("\n"));
+            return cb.or(
+                    like(cb, root.get("title"), pattern),
+                    like(cb, root.get("bodySnippet"), pattern),
+                    like(cb, fullName, pattern),
+                    like(cb, labels, pattern));
         };
+    }
+
+    private static String likePattern(String search) {
+        String escaped = search.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
+    }
+
+    private static Predicate like(CriteriaBuilder cb, Expression<String> value, String pattern) {
+        return cb.like(cb.lower(value), pattern, '\\');
     }
 }

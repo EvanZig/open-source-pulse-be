@@ -43,7 +43,7 @@ or database reset is required. Allow roughly two minutes for the initial sync be
 returns the first 12 matches, with `totalElements` and `totalPages` for the filtered result.
 `language`, `repo` (`owner/name`) and `difficulty` accept comma-separated or repeated values.
 An issue must match any selected value within each group and all active groups. `label` is an
-exact, case-sensitive GitHub label; `search` checks the title and body snippet.
+exact, case-sensitive GitHub label; `search` matches the title, body snippet, `owner/name`, or a label.
 
 Difficulty matches explicit `beginner`, `intermediate` or `advanced` labels, optionally prefixed
 with `difficulty:` or `difficulty/`, ignoring case. `good first issue` and `good-first-issue`

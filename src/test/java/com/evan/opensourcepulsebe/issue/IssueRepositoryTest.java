@@ -118,12 +118,16 @@ class IssueRepositoryTest {
         }
 
         @Test
-        @DisplayName("containsSearchText() matches case-insensitively in title and bodySnippet")
+        @DisplayName("containsSearchText() matches title, body, repository, and labels")
         void containsSearchText_shouldMatchInTitleOrBody() {
             persistIssue(41L, javaRepo, 1, "UniqueTitleNpeCrash", "open",
                     List.of(), "Standard log output");
             persistIssue(42L, javaRepo, 2, "Feature Request", "open",
                     List.of(), "Please add UniqueBodyIngressConfig to support mesh");
+            persistIssue(43L, pythonRepo, 1, "Unrelated python task", "open",
+                    List.of("help wanted"), "Nothing unique here");
+            persistIssue(44L, javaRepo, 3, "Literal percent", "open",
+                    List.of(), "Progress is 100% complete");
 
             entityManager.clear();
 
@@ -140,6 +144,24 @@ class IssueRepositoryTest {
                     PageRequest.of(0, 10));
             assertThat(bodyMatches.getContent()).extracting(Issue::getTitle)
                     .containsExactly("Feature Request");
+
+            Page<Issue> repoMatches = issueRepository.findAll(
+                    IssueSpecification.containsSearchText("test-repo-python"),
+                    PageRequest.of(0, 10));
+            assertThat(repoMatches.getContent()).extracting(Issue::getTitle)
+                    .containsExactly("Unrelated python task");
+
+            Page<Issue> labelMatches = issueRepository.findAll(
+                    IssueSpecification.containsSearchText("help wanted"),
+                    PageRequest.of(0, 10));
+            assertThat(labelMatches.getContent()).extracting(Issue::getTitle)
+                    .containsExactly("Unrelated python task");
+
+            Page<Issue> literalMatches = issueRepository.findAll(
+                    IssueSpecification.containsSearchText("100%"),
+                    PageRequest.of(0, 10));
+            assertThat(literalMatches.getContent()).extracting(Issue::getTitle)
+                    .containsExactly("Literal percent");
         }
 
         @Test
