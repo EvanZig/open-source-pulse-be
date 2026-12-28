@@ -33,7 +33,7 @@ public interface IssueMapper {
     @Mapping(target = "state", source = "dto.state")
     @Mapping(target = "commentsCount", source = "dto.comments", defaultValue = "0")
     @Mapping(target = "title", source = "dto.title", qualifiedByName = "truncate500")
-    @Mapping(target = "bodySnippet", source = "dto.body", qualifiedByName = "truncate5000")
+    @Mapping(target = "bodySnippet", source = "dto.body", qualifiedByName = "truncateBody")
     @Mapping(target = "githubCreatedAt", source = "dto.createdAt", defaultExpression = "java(Instant.now())")
     @Mapping(target = "githubUpdatedAt", source = "dto.updatedAt", defaultExpression = "java(Instant.now())")
     @Mapping(target = "labels", source = "dto.labels", qualifiedByName = "mapLabels")
@@ -52,7 +52,7 @@ public interface IssueMapper {
     @Mapping(target = "updatedAt", ignore = true)
     @Mapping(target = "lastSeenAt", ignore = true) 
     @Mapping(target = "title", source = "title", qualifiedByName = "truncate500")
-    @Mapping(target = "bodySnippet", source = "body", qualifiedByName = "truncate5000")
+    @Mapping(target = "bodySnippet", source = "body", qualifiedByName = "truncateBody")
     @Mapping(target = "commentsCount", source = "comments", defaultValue = "0")
     @Mapping(target = "githubUpdatedAt", source = "updatedAt", defaultExpression = "java(Instant.now())")
     @Mapping(target = "labels", source = "labels", qualifiedByName = "mapLabels")
@@ -65,11 +65,13 @@ public interface IssueMapper {
         return text.length() > 500 ? text.substring(0, 500) : text;
     }
 
-    @Named("truncate5000")
-    default String truncate5000(String text) {
+    int BODY_SNIPPET_LIMIT = 8_000;
+
+    @Named("truncateBody")
+    default String truncateBody(String text) {
         if (text == null)
             return null;
-        return text.length() > 5000 ? text.substring(0, 5000) : text;
+        return text.length() > BODY_SNIPPET_LIMIT ? text.substring(0, BODY_SNIPPET_LIMIT) : text;
     }
 
     // Must return a mutable list: on update MapStruct calls clear()/addAll() on the
