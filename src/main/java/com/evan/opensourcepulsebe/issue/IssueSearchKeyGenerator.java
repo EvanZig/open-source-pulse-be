@@ -29,6 +29,7 @@ public class IssueSearchKeyGenerator implements KeyGenerator {
         return "lang=" + encode(filters.languages())
                 + "|repo=" + encode(filters.repositories())
                 + "|difficulty=" + encode(filters.difficulties())
+                + "|type=" + encode(filters.issueTypes())
                 + "|label=" + encode(filters.label())
                 + "|q=" + encode(filters.search())
                 + "|page=" + pageable.getPageNumber()

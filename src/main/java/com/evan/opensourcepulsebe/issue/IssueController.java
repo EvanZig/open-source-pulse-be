@@ -24,10 +24,11 @@ public class IssueController {
             @RequestParam(required = false) List<String> language,
             @RequestParam(required = false) List<String> repo,
             @RequestParam(required = false) List<String> difficulty,
+            @RequestParam(required = false) List<String> type,
             @RequestParam(required = false) String label,
             @RequestParam(required = false) String search,
             @PageableDefault(size = 20, sort = "githubCreatedAt", direction = Sort.Direction.DESC) Pageable pageable) {
-        var filters = new IssueFilters(language, repo, difficulty, label, search);
+        var filters = new IssueFilters(language, repo, difficulty, type, label, search);
         // Issues can share an update timestamp. Break ties consistently across page boundaries.
         if (pageable.getSort().getOrderFor("id") == null) {
             pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),

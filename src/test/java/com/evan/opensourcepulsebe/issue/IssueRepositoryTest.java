@@ -190,7 +190,7 @@ class IssueRepositoryTest {
             entityManager.clear();
 
             var spec = IssueSpecification.withFilters(
-                    new IssueFilters(List.of("typescript"), null, null, null, null));
+                    new IssueFilters(List.of("typescript"), null, null, null, null, null));
             var first = issueRepository.findAll(spec, PageRequest.of(0, 12, Sort.by("id")));
             var last = issueRepository.findAll(spec, first.nextPageable());
 
@@ -198,6 +198,32 @@ class IssueRepositoryTest {
             assertThat(first.getTotalElements()).isEqualTo(13);
             assertThat(first.getTotalPages()).isEqualTo(2);
             assertThat(last.getContent()).extracting(Issue::getGithubId).containsExactly(213L);
+        }
+
+        @Test
+        void matchesTypeAliasesBeforePagingWithoutMatchingUnrelatedLabels() {
+            persistIssue(401L, javaRepo, 1, "Bug", "open", List.of("skill:systematic-debugging"), "");
+            persistIssue(402L, javaRepo, 2, "First", "open", List.of("P2", "Kind/Bug", "type: bug"), "");
+            persistIssue(403L, javaRepo, 3, "Second", "open", List.of("enhancement"), "");
+            persistIssue(404L, javaRepo, 4, "Third", "open", List.of("feature-request"), "");
+            persistIssue(405L, javaRepo, 5, "Fourth", "open", List.of("🐞 bug"), "");
+            persistIssue(406L, javaRepo, 6, "Guide", "open", List.of("Documentation"), "");
+            persistIssue(407L, javaRepo, 7, "Manual", "open", List.of("type/docs"), "");
+            persistIssue(408L, javaRepo, 8, "Unclassified", "open", List.of(), "");
+            persistIssue(409L, pythonRepo, 1, "Other language", "open", List.of("type/feature"), "");
+            entityManager.clear();
+
+            var filters = new IssueFilters(List.of("Java"), null, null, List.of("Bug", "Feature"), null, null);
+            var spec = IssueSpecification.withFilters(filters);
+            var first = issueRepository.findAll(spec, PageRequest.of(0, 3, Sort.by("id")));
+            assertThat(first.getTotalElements()).isEqualTo(4);
+            assertThat(first.getContent()).extracting(Issue::getGithubId).containsExactly(402L, 403L, 404L);
+            assertThat(issueRepository.findAll(spec, first.nextPageable()).getContent())
+                    .extracting(Issue::getGithubId).containsExactly(405L);
+
+            var docs = new IssueFilters(null, null, null, List.of("Docs"), null, null);
+            assertThat(issueRepository.findAll(IssueSpecification.withFilters(docs)))
+                    .extracting(Issue::getGithubId).containsExactlyInAnyOrder(406L, 407L);
         }
 
         @Test
@@ -212,7 +238,7 @@ class IssueRepositoryTest {
 
             var filters = new IssueFilters(List.of("Python", "JAVA"),
                     List.of("TEST-ORG-1/test-repo-java", "test-org-2/test-repo-python"),
-                    List.of("Advanced", "Beginner"), "bug", null);
+                    List.of("Advanced", "Beginner"), null, "bug", null);
             var result = issueRepository.findAll(IssueSpecification.withFilters(filters), PageRequest.of(0, 1));
             assertThat(result.getTotalElements()).isEqualTo(2);
             assertThat(result.getTotalPages()).isEqualTo(2);
@@ -239,7 +265,8 @@ class IssueRepositoryTest {
 
             Page<Issue> result = issueRepository.findAll(
                     IssueSpecification.withFilters(
-                            new IssueFilters(List.of(TEST_LANG_JAVA), null, null, TEST_LABEL, "atomiccache")),
+                            new IssueFilters(List.of(TEST_LANG_JAVA), null, null, List.of("Feature"),
+                                    TEST_LABEL, "atomiccache")),
                     PageRequest.of(0, 10));
 
             assertThat(result.getContent()).hasSize(1);

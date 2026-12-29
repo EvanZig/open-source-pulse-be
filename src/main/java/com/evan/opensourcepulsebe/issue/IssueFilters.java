@@ -5,14 +5,15 @@ import java.util.Locale;
 
 /** Canonical values shared by the database query and the Redis cache key. */
 public record IssueFilters(List<String> languages, List<String> repositories,
-                           List<String> difficulties, String label, String search) {
+                           List<String> difficulties, List<String> issueTypes, String label, String search) {
 
-    public static final IssueFilters NONE = new IssueFilters(null, null, null, null, null);
+    public static final IssueFilters NONE = new IssueFilters(null, null, null, null, null, null);
 
     public IssueFilters {
         languages = normalize(languages);
         repositories = normalize(repositories);
         difficulties = normalize(difficulties);
+        issueTypes = normalize(issueTypes);
         label = label == null ? "" : label.trim();
         search = search == null ? "" : search.trim().toLowerCase(Locale.ROOT);
     }

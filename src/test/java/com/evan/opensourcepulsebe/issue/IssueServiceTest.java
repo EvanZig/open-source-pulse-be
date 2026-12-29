@@ -74,7 +74,7 @@ class IssueServiceTest {
             when(issueMapper.toSummaryResponse(issue)).thenReturn(dto);
 
             PagedResponse<IssueSummaryResponse> result =
-                    issueService.searchIssues(new IssueFilters(List.of("java"), null, null,
+                    issueService.searchIssues(new IssueFilters(List.of("java"), null, null, null,
                             "good first issue", null), pageable);
 
             assertThat(result.content()).containsExactly(dto);
@@ -92,7 +92,7 @@ class IssueServiceTest {
                     .thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
             PagedResponse<IssueSummaryResponse> result =
-                    issueService.searchIssues(new IssueFilters(null, null, null, null, "nothing-matches"), pageable);
+                    issueService.searchIssues(new IssueFilters(null, null, null, null, null, "nothing-matches"), pageable);
 
             assertThat(result.content()).isEmpty();
             assertThat(result.totalElements()).isZero();

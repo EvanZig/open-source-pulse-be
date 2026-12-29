@@ -51,8 +51,10 @@ class OpenSourcePulseBeApplicationTests {
 
         var request = PageRequest.of(0, 12);
         var page = issues.searchIssues(IssueFilters.NONE, request);
-        var otherLanguage = new IssueFilters(List.of("TypeScript"), null, null, null, null);
+        var otherLanguage = new IssueFilters(List.of("TypeScript"), null, null, null, null, null);
         assertThat(issues.searchIssues(otherLanguage, request).totalElements()).isZero();
+        var onlyBugs = new IssueFilters(null, null, null, List.of("Bug"), null, null);
+        assertThat(issues.searchIssues(onlyBugs, request).totalElements()).isZero();
         Long id = page.content().getFirst().id();
         assertThat(issues.findById(id).repository().stars()).isEqualTo(1000L);
         assertThat(caches.getCache(CacheNames.ISSUE_BY_ID).get(id)).isNotNull();

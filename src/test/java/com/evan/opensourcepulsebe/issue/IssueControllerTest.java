@@ -118,6 +118,7 @@ class IssueControllerTest {
                         .param("language", "TypeScript,Java")
                         .param("repo", "Org/One", "org/two")
                         .param("difficulty", "Beginner")
+                        .param("type", "Feature,Bug")
                         .param("label", "good first issue")
                         .param("search", "docker")
                         .param("page", "2")
@@ -126,7 +127,7 @@ class IssueControllerTest {
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
         var filters = new IssueFilters(List.of("java", "typescript"), List.of("org/one", "org/two"),
-                List.of("beginner"), "good first issue", "docker");
+                List.of("beginner"), List.of("bug", "feature"), "good first issue", "docker");
         verify(issueService).searchIssues(eq(filters), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(2);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);

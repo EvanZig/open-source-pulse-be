@@ -23,6 +23,7 @@ public final class IssueSpecification {
                 .and(hasLanguage(filters.languages()))
                 .and(inRepositories(filters.repositories()))
                 .and(hasDifficulty(filters.difficulties()))
+                .and(hasIssueType(filters.issueTypes()))
                 .and(hasLabel(filters.label()))
                 .and(containsSearchText(filters.search()));
     }
@@ -47,13 +48,30 @@ public final class IssueSpecification {
 
     private static Specification<Issue> hasDifficulty(List<String> difficulties) {
         if (difficulties.isEmpty()) return Specification.unrestricted();
-        // PostgreSQL's 'in' flags match case-insensitively, one complete label per line.
         String pattern = difficulties.stream().map(level -> switch (level) {
             case "beginner" -> "good[ -]first[ -]issue|(difficulty[:/] *)?beginner";
             case "intermediate" -> "(difficulty[:/] *)?intermediate";
             case "advanced" -> "(difficulty[:/] *)?advanced";
             default -> throw new IllegalArgumentException("Unknown difficulty: " + level);
         }).collect(Collectors.joining("|", "^(", ")$"));
+        return matchesLabelPattern(pattern);
+    }
+
+    private static Specification<Issue> hasIssueType(List<String> types) {
+        if (types.isEmpty()) return Specification.unrestricted();
+        String aliases = types.stream().map(type -> switch (type) {
+            case "bug" -> "bug([ _-]?report|:behavior)?|defect";
+            case "feature" -> "(new )?feature([ _-]?request)?|enhancement";
+            case "docs" -> "docs|documentation|api docs";
+            default -> throw new IllegalArgumentException("Unknown issue type: " + type);
+        }).collect(Collectors.joining("|"));
+        // Accept common namespaces and emoji prefixes, but not arbitrary substrings like "debugging".
+        String prefix = "((type|kind|category|issue|site|idea|sweeper|c|d) *[:/-] *|[^[:alnum:][:space:]]+ +)?";
+        return matchesLabelPattern("^" + prefix + "(" + aliases + ")$");
+    }
+
+    private static Specification<Issue> matchesLabelPattern(String pattern) {
+        // PostgreSQL's 'in' flags match case-insensitively, one complete label per line.
         return (root, query, cb) -> cb.isTrue(cb.function("regexp_like", Boolean.class,
                 cb.function("array_to_string", String.class, root.get("labels"), cb.literal("\n")),
                 cb.literal(pattern), cb.literal("in")));

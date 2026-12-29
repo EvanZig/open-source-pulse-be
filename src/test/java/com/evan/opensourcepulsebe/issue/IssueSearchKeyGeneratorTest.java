@@ -24,9 +24,9 @@ class IssueSearchKeyGeneratorTest {
         Pageable pageable = PageRequest.of(1, 20, Sort.by(Sort.Direction.DESC, "githubCreatedAt"));
 
         var filters = new IssueFilters(List.of("Rust", "  Java ", "rust"), List.of("Org/Repo"),
-                List.of("Beginner"), " Good First Issue ", "  Docker ");
+                List.of("Beginner"), List.of("Docs", " bug ", "BUG"), " Good First Issue ", "  Docker ");
         Object key = generator.generate(new Object(), method, filters, pageable);
-        assertThat(key).isEqualTo("lang=java,rust|repo=org%2Frepo|difficulty=beginner"
+        assertThat(key).isEqualTo("lang=java,rust|repo=org%2Frepo|difficulty=beginner|type=bug,docs"
                 + "|label=Good+First+Issue|q=docker|page=1|size=20|sort=githubCreatedAt: DESC");
     }
 
@@ -37,13 +37,13 @@ class IssueSearchKeyGeneratorTest {
                 "searchIssues", IssueFilters.class, Pageable.class);
         Pageable pageable = PageRequest.of(0, 10);
 
-        var blank = new IssueFilters(List.of("   "), List.of(""), List.of(), "", " \t ");
+        var blank = new IssueFilters(List.of("   "), List.of(""), List.of(), List.of(" "), "", " \t ");
         Object nullKey = generator.generate(new Object(), method, IssueFilters.NONE, pageable);
         Object blankKey = generator.generate(new Object(), method, blank, pageable);
 
         assertThat(nullKey)
                 .isEqualTo(blankKey)
-                .isEqualTo("lang=|repo=|difficulty=|label=|q=|page=0|size=10|sort=UNSORTED");
+                .isEqualTo("lang=|repo=|difficulty=|type=|label=|q=|page=0|size=10|sort=UNSORTED");
     }
 
     @Test
