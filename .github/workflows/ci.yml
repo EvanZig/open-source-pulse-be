@@ -43,7 +43,7 @@ jobs:
         run: ./mvnw --batch-mode --no-transfer-progress verify -Dspotless.check.skip=true
 
       - name: Publish JUnit Test Results
-        uses: dorny/test-reporter@v3
+        uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13 # v3.3.3
         if: ${{ !cancelled() }}
         with:
           name: JUnit Test Results
@@ -88,7 +88,7 @@ jobs:
           }' "$CSV"
 
       - name: Cache SonarCloud packages
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
         uses: actions/cache@v5
         with:
           path: ~/.sonar/cache
@@ -96,7 +96,7 @@ jobs:
           restore-keys: ${{ runner.os }}-sonar-
 
       - name: SonarCloud Scan & Quality Gate
-        if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+        if: github.event_name != 'pull_request' || (github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]')
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
         run: ./mvnw --batch-mode --no-transfer-progress sonar:sonar -Dsonar.qualitygate.wait=true
