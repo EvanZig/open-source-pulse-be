@@ -2,13 +2,12 @@ package com.evan.opensourcepulsebe.github.dto;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
-
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 
 @JsonIgnoreProperties(ignoreUnknown = true)
-public record GitHubIssueItem (
+public record GitHubIssueItem(
         Long id,
         Integer number,
         String title,
@@ -19,8 +18,7 @@ public record GitHubIssueItem (
         @JsonProperty("repository_url") String repositoryUrl,
         @JsonProperty("created_at") Instant createdAt,
         @JsonProperty("updated_at") Instant updatedAt,
-        List<GitHubLabelItem> labels
-) {
+        List<GitHubLabelItem> labels) {
     public String repositoryKey() {
         if (repositoryUrl == null) return "";
         String[] parts = repositoryUrl.split("/");

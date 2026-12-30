@@ -8,5 +8,4 @@ import java.util.List;
 public record GitHubSearchResponse(
         @JsonProperty("total_count") Integer totalCount,
         @JsonProperty("incomplete_results") Boolean incompleteResults,
-        List<GitHubIssueItem> items
-) {}
+        List<GitHubIssueItem> items) {}

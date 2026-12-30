@@ -9,5 +9,4 @@ public class OpenSourcePulseBeApplication {
     public static void main(String[] args) {
         SpringApplication.run(OpenSourcePulseBeApplication.class, args);
     }
-
 }

@@ -1,7 +1,13 @@
 package com.evan.opensourcepulsebe.issue;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.within;
+
 import com.evan.opensourcepulsebe.TestcontainersConfiguration;
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,13 +21,6 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
-
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.within;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
@@ -54,17 +53,21 @@ class IssueRepositoryTest {
         @Test
         @DisplayName("hasLabel() queries PostgreSQL text[] array using array_position()")
         void hasLabel_shouldFilterUsingArrayPosition() {
-            persistIssue(11L, javaRepo, 1, "Fix memory leak", "open",
-                    List.of("bug", TEST_LABEL), "Memory leak in connection pool");
-            persistIssue(12L, javaRepo, 2, "Docs typo", "open",
-                    List.of("documentation"), "Typo in readme");
+            persistIssue(
+                    11L,
+                    javaRepo,
+                    1,
+                    "Fix memory leak",
+                    "open",
+                    List.of("bug", TEST_LABEL),
+                    "Memory leak in connection pool");
+            persistIssue(12L, javaRepo, 2, "Docs typo", "open", List.of("documentation"), "Typo in readme");
 
             // Clear Hibernate 1st-level cache so queries hit real PostgreSQL
             entityManager.clear();
 
-            Page<Issue> result = issueRepository.findAll(
-                    IssueSpecification.hasLabel(TEST_LABEL),
-                    PageRequest.of(0, 10));
+            Page<Issue> result =
+                    issueRepository.findAll(IssueSpecification.hasLabel(TEST_LABEL), PageRequest.of(0, 10));
 
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getTitle()).isEqualTo("Fix memory leak");
@@ -72,8 +75,7 @@ class IssueRepositoryTest {
 
             // Searching for a non-existent label returns 0
             Page<Issue> emptyResult = issueRepository.findAll(
-                    IssueSpecification.hasLabel("non-existent-label-xyz"),
-                    PageRequest.of(0, 10));
+                    IssueSpecification.hasLabel("non-existent-label-xyz"), PageRequest.of(0, 10));
             assertThat(emptyResult.getContent()).isEmpty();
         }
 
@@ -86,9 +88,8 @@ class IssueRepositoryTest {
             entityManager.clear();
 
             // Case-insensitive query (lowercase "java" matches "Java")
-            Page<Issue> result = issueRepository.findAll(
-                    IssueSpecification.hasLanguage(List.of("java")),
-                    PageRequest.of(0, 10));
+            Page<Issue> result =
+                    issueRepository.findAll(IssueSpecification.hasLanguage(List.of("java")), PageRequest.of(0, 10));
 
             assertThat(result.getContent()).hasSize(1);
             assertThat(result.getContent().get(0).getTitle()).isEqualTo("Java Issue");
@@ -120,48 +121,42 @@ class IssueRepositoryTest {
         @Test
         @DisplayName("containsSearchText() matches title, body, repository, and labels")
         void containsSearchText_shouldMatchInTitleOrBody() {
-            persistIssue(41L, javaRepo, 1, "UniqueTitleNpeCrash", "open",
-                    List.of(), "Standard log output");
-            persistIssue(42L, javaRepo, 2, "Feature Request", "open",
-                    List.of(), "Please add UniqueBodyIngressConfig to support mesh");
-            persistIssue(43L, pythonRepo, 1, "Unrelated python task", "open",
-                    List.of("help wanted"), "Nothing unique here");
-            persistIssue(44L, javaRepo, 3, "Literal percent", "open",
-                    List.of(), "Progress is 100% complete");
+            persistIssue(41L, javaRepo, 1, "UniqueTitleNpeCrash", "open", List.of(), "Standard log output");
+            persistIssue(
+                    42L,
+                    javaRepo,
+                    2,
+                    "Feature Request",
+                    "open",
+                    List.of(),
+                    "Please add UniqueBodyIngressConfig to support mesh");
+            persistIssue(
+                    43L, pythonRepo, 1, "Unrelated python task", "open", List.of("help wanted"), "Nothing unique here");
+            persistIssue(44L, javaRepo, 3, "Literal percent", "open", List.of(), "Progress is 100% complete");
 
             entityManager.clear();
 
             // Match by title
-            Page<Issue> titleMatches = issueRepository.findAll(
-                    IssueSpecification.containsSearchText("npecrash"),
-                    PageRequest.of(0, 10));
-            assertThat(titleMatches.getContent()).extracting(Issue::getTitle)
-                    .containsExactly("UniqueTitleNpeCrash");
+            Page<Issue> titleMatches =
+                    issueRepository.findAll(IssueSpecification.containsSearchText("npecrash"), PageRequest.of(0, 10));
+            assertThat(titleMatches.getContent()).extracting(Issue::getTitle).containsExactly("UniqueTitleNpeCrash");
 
             // Match by bodySnippet
             Page<Issue> bodyMatches = issueRepository.findAll(
-                    IssueSpecification.containsSearchText("ingressconfig"),
-                    PageRequest.of(0, 10));
-            assertThat(bodyMatches.getContent()).extracting(Issue::getTitle)
-                    .containsExactly("Feature Request");
+                    IssueSpecification.containsSearchText("ingressconfig"), PageRequest.of(0, 10));
+            assertThat(bodyMatches.getContent()).extracting(Issue::getTitle).containsExactly("Feature Request");
 
             Page<Issue> repoMatches = issueRepository.findAll(
-                    IssueSpecification.containsSearchText("test-repo-python"),
-                    PageRequest.of(0, 10));
-            assertThat(repoMatches.getContent()).extracting(Issue::getTitle)
-                    .containsExactly("Unrelated python task");
+                    IssueSpecification.containsSearchText("test-repo-python"), PageRequest.of(0, 10));
+            assertThat(repoMatches.getContent()).extracting(Issue::getTitle).containsExactly("Unrelated python task");
 
             Page<Issue> labelMatches = issueRepository.findAll(
-                    IssueSpecification.containsSearchText("help wanted"),
-                    PageRequest.of(0, 10));
-            assertThat(labelMatches.getContent()).extracting(Issue::getTitle)
-                    .containsExactly("Unrelated python task");
+                    IssueSpecification.containsSearchText("help wanted"), PageRequest.of(0, 10));
+            assertThat(labelMatches.getContent()).extracting(Issue::getTitle).containsExactly("Unrelated python task");
 
-            Page<Issue> literalMatches = issueRepository.findAll(
-                    IssueSpecification.containsSearchText("100%"),
-                    PageRequest.of(0, 10));
-            assertThat(literalMatches.getContent()).extracting(Issue::getTitle)
-                    .containsExactly("Literal percent");
+            Page<Issue> literalMatches =
+                    issueRepository.findAll(IssueSpecification.containsSearchText("100%"), PageRequest.of(0, 10));
+            assertThat(literalMatches.getContent()).extracting(Issue::getTitle).containsExactly("Literal percent");
         }
 
         @Test
@@ -171,13 +166,15 @@ class IssueRepositoryTest {
             Issue eligible = persistIssue(1002L, javaRepo, 2, "Included", "open", List.of(), "Body");
             entityManager.clear();
 
-            Page<Issue> result = issueRepository.findAll(
-                    IssueSpecification.withFilters(IssueFilters.NONE), PageRequest.of(0, 1));
+            Page<Issue> result =
+                    issueRepository.findAll(IssueSpecification.withFilters(IssueFilters.NONE), PageRequest.of(0, 1));
             assertThat(result.getTotalElements()).isEqualTo(1);
             assertThat(result.getTotalPages()).isEqualTo(1);
             assertThat(result.getContent()).extracting(Issue::getId).containsExactly(eligible.getId());
-            assertThat(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(small.getId(), 1000)).isEmpty();
-            assertThat(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(eligible.getId(), 1000)).isPresent();
+            assertThat(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(small.getId(), 1000))
+                    .isEmpty();
+            assertThat(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(eligible.getId(), 1000))
+                    .isPresent();
         }
 
         @Test
@@ -194,7 +191,10 @@ class IssueRepositoryTest {
             var first = issueRepository.findAll(spec, PageRequest.of(0, 12, Sort.by("id")));
             var last = issueRepository.findAll(spec, first.nextPageable());
 
-            assertThat(first.getContent()).hasSize(12).extracting(Issue::getTitle).containsOnly("Match");
+            assertThat(first.getContent())
+                    .hasSize(12)
+                    .extracting(Issue::getTitle)
+                    .containsOnly("Match");
             assertThat(first.getTotalElements()).isEqualTo(13);
             assertThat(first.getTotalPages()).isEqualTo(2);
             assertThat(last.getContent()).extracting(Issue::getGithubId).containsExactly(213L);
@@ -219,11 +219,13 @@ class IssueRepositoryTest {
             assertThat(first.getTotalElements()).isEqualTo(4);
             assertThat(first.getContent()).extracting(Issue::getGithubId).containsExactly(402L, 403L, 404L);
             assertThat(issueRepository.findAll(spec, first.nextPageable()).getContent())
-                    .extracting(Issue::getGithubId).containsExactly(405L);
+                    .extracting(Issue::getGithubId)
+                    .containsExactly(405L);
 
             var docs = new IssueFilters(null, null, null, List.of("Docs"), null, null);
             assertThat(issueRepository.findAll(IssueSpecification.withFilters(docs)))
-                    .extracting(Issue::getGithubId).containsExactlyInAnyOrder(406L, 407L);
+                    .extracting(Issue::getGithubId)
+                    .containsExactlyInAnyOrder(406L, 407L);
         }
 
         @Test
@@ -236,9 +238,13 @@ class IssueRepositoryTest {
             persistIssue(305L, pythonRepo, 2, "Wrong label", "open", List.of("advanced"), "");
             entityManager.clear();
 
-            var filters = new IssueFilters(List.of("Python", "JAVA"),
+            var filters = new IssueFilters(
+                    List.of("Python", "JAVA"),
                     List.of("TEST-ORG-1/test-repo-java", "test-org-2/test-repo-python"),
-                    List.of("Advanced", "Beginner"), null, "bug", null);
+                    List.of("Advanced", "Beginner"),
+                    null,
+                    "bug",
+                    null);
             var result = issueRepository.findAll(IssueSpecification.withFilters(filters), PageRequest.of(0, 1));
             assertThat(result.getTotalElements()).isEqualTo(2);
             assertThat(result.getTotalPages()).isEqualTo(2);
@@ -248,25 +254,54 @@ class IssueRepositoryTest {
         @DisplayName("withFilters() composes all specifications together")
         void withFilters_shouldCombineAllPredicates() {
             // Target match: open, Java, label good-first-issue, search "atomiccache"
-            persistIssue(51L, javaRepo, 1, "Implement atomiccache layer", "open",
-                    List.of(TEST_LABEL, "enhancement"), "Add cache layer");
+            persistIssue(
+                    51L,
+                    javaRepo,
+                    1,
+                    "Implement atomiccache layer",
+                    "open",
+                    List.of(TEST_LABEL, "enhancement"),
+                    "Add cache layer");
 
             // Non-matches:
-            persistIssue(52L, javaRepo, 2, "Implement atomiccache layer", "closed", // closed!
-                    List.of(TEST_LABEL), "Add cache layer");
-            persistIssue(53L, pythonRepo, 3, "Implement atomiccache layer", "open", // Python, not Java!
-                    List.of(TEST_LABEL), "Add cache layer");
-            persistIssue(54L, javaRepo, 4, "Implement atomiccache layer", "open", // missing label!
-                    List.of("help wanted"), "Add cache layer");
-            persistIssue(55L, javaRepo, 5, "Other task atomiccache", "open", // missing label!
-                    List.of("bug"), "Nothing here");
+            persistIssue(
+                    52L,
+                    javaRepo,
+                    2,
+                    "Implement atomiccache layer",
+                    "closed", // closed!
+                    List.of(TEST_LABEL),
+                    "Add cache layer");
+            persistIssue(
+                    53L,
+                    pythonRepo,
+                    3,
+                    "Implement atomiccache layer",
+                    "open", // Python, not Java!
+                    List.of(TEST_LABEL),
+                    "Add cache layer");
+            persistIssue(
+                    54L,
+                    javaRepo,
+                    4,
+                    "Implement atomiccache layer",
+                    "open", // missing label!
+                    List.of("help wanted"),
+                    "Add cache layer");
+            persistIssue(
+                    55L,
+                    javaRepo,
+                    5,
+                    "Other task atomiccache",
+                    "open", // missing label!
+                    List.of("bug"),
+                    "Nothing here");
 
             entityManager.clear();
 
             Page<Issue> result = issueRepository.findAll(
-                    IssueSpecification.withFilters(
-                            new IssueFilters(List.of(TEST_LANG_JAVA), null, null, List.of("Feature"),
-                                    TEST_LABEL, "atomiccache")),
+                    IssueSpecification.withFilters(new IssueFilters(
+                            List.of(TEST_LANG_JAVA), null, null, List.of("Feature"), TEST_LABEL, "atomiccache")),
                     PageRequest.of(0, 10));
 
             assertThat(result.getContent()).hasSize(1);
@@ -290,8 +325,7 @@ class IssueRepositoryTest {
 
             List<Issue> found = issueRepository.findAllByGithubIdIn(List.of(61L, 63L, 999L));
 
-            assertThat(found).extracting(Issue::getGithubId)
-                    .containsExactlyInAnyOrder(61L, 63L);
+            assertThat(found).extracting(Issue::getGithubId).containsExactlyInAnyOrder(61L, 63L);
         }
 
         @Test
@@ -353,19 +387,31 @@ class IssueRepositoryTest {
         return entityManager.persistAndFlush(repo);
     }
 
-    private Issue persistIssue(Long githubId, GitHubRepository repo, int number,
-                               String title, String state, List<String> labels, String bodySnippet) {
+    private Issue persistIssue(
+            Long githubId,
+            GitHubRepository repo,
+            int number,
+            String title,
+            String state,
+            List<String> labels,
+            String bodySnippet) {
         return persistIssueWithLastSeen(githubId, repo, number, title, state, labels, bodySnippet, Instant.now());
     }
 
-    private Issue persistIssueWithLastSeen(Long githubId, GitHubRepository repo, int number,
-                                           String title, Instant lastSeenAt) {
+    private Issue persistIssueWithLastSeen(
+            Long githubId, GitHubRepository repo, int number, String title, Instant lastSeenAt) {
         return persistIssueWithLastSeen(githubId, repo, number, title, "open", List.of(), "Body", lastSeenAt);
     }
 
-    private Issue persistIssueWithLastSeen(Long githubId, GitHubRepository repo, int number,
-                                           String title, String state, List<String> labels,
-                                           String bodySnippet, Instant lastSeenAt) {
+    private Issue persistIssueWithLastSeen(
+            Long githubId,
+            GitHubRepository repo,
+            int number,
+            String title,
+            String state,
+            List<String> labels,
+            String bodySnippet,
+            Instant lastSeenAt) {
         Instant now = Instant.now();
         Issue issue = Issue.builder()
                 .githubId(githubId)

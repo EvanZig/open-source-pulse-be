@@ -1,20 +1,5 @@
 package com.evan.opensourcepulsebe.github;
 
-import com.evan.opensourcepulsebe.exception.GitHubApiException;
-import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
-import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.test.web.client.MockRestServiceServer;
-import org.springframework.web.client.RestClient;
-
-import java.time.Instant;
-import java.time.temporal.ChronoUnit;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.within;
@@ -24,6 +9,20 @@ import static org.springframework.test.web.client.match.MockRestRequestMatchers.
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
+
+import com.evan.opensourcepulsebe.exception.GitHubApiException;
+import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestClient;
 
 class GitHubClientConfigTest {
 
@@ -35,10 +34,11 @@ class GitHubClientConfigTest {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         GitHubClient client = config.createGitHubClient(builder, "");
         server.expect(request -> {
-            assertThat(request.getURI().getPath()).isEqualTo("/search/repositories");
-            assertThat(request.getURI().getQuery()).contains("q=stars:>=1000 archived:false", "sort=stars",
-                    "order=desc", "per_page=100");
-        }).andRespond(withSuccess("""
+                    assertThat(request.getURI().getPath()).isEqualTo("/search/repositories");
+                    assertThat(request.getURI().getQuery())
+                            .contains("q=stars:>=1000 archived:false", "sort=stars", "order=desc", "per_page=100");
+                })
+                .andRespond(withSuccess("""
                 {"total_count": 1, "incomplete_results": false, "items": [
                   {"id": 7, "owner":{"login":"org"}, "name":"project", "stargazers_count":1000}
                 ]}
@@ -118,7 +118,8 @@ class GitHubClientConfigTest {
     }
 
     @Test
-    @DisplayName("403 with x-ratelimit-remaining=0 and x-ratelimit-reset throws GitHubRateLimitException at reset epoch")
+    @DisplayName(
+            "403 with x-ratelimit-remaining=0 and x-ratelimit-reset throws GitHubRateLimitException at reset epoch")
     void forbiddenWithPrimaryRateLimitHeaders_usesResetEpoch() {
         RestClient.Builder builder = RestClient.builder();
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
@@ -200,8 +201,7 @@ class GitHubClientConfigTest {
         MockRestServiceServer server = MockRestServiceServer.bindTo(builder).build();
         GitHubClient client = config.createGitHubClient(builder, "");
 
-        server.expect(requestTo("https://api.github.com/repos/foo/bar"))
-                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo("https://api.github.com/repos/foo/bar")).andRespond(withStatus(HttpStatus.NOT_FOUND));
 
         assertThatThrownBy(() -> client.fetchRepository("foo", "bar"))
                 .isInstanceOf(GitHubApiException.class)

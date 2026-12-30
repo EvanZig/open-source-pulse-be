@@ -6,6 +6,5 @@ public final class CacheNames {
     public static final String ISSUE_SEARCH = "issueSearch:v3";
     public static final String ISSUE_BY_ID = "issueById:v2";
 
-    private CacheNames() {
-    }
+    private CacheNames() {}
 }

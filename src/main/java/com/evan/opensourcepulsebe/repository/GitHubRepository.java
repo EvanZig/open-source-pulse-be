@@ -3,15 +3,15 @@ package com.evan.opensourcepulsebe.repository;
 import jakarta.persistence.*;
 import lombok.*;
 
-
 @Entity
 @Table(
         name = "repositories",
         uniqueConstraints = {
-                @UniqueConstraint(name = "uk_repositories_github_id", columnNames = "github_id"),
-                @UniqueConstraint(name = "uk_repositories_owner_name", columnNames = {"owner", "name"})
-        }
-)
+            @UniqueConstraint(name = "uk_repositories_github_id", columnNames = "github_id"),
+            @UniqueConstraint(
+                    name = "uk_repositories_owner_name",
+                    columnNames = {"owner", "name"})
+        })
 @Getter
 @Setter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -45,9 +45,8 @@ public class GitHubRepository {
     private String language;
 
     @Builder
-    private GitHubRepository(Long githubId, String owner, String name,
-                             String htmlUrl, String description,
-                             Long stars, String language) {
+    private GitHubRepository(
+            Long githubId, String owner, String name, String htmlUrl, String description, Long stars, String language) {
         this.githubId = githubId;
         this.owner = owner;
         this.name = name;

@@ -1,30 +1,5 @@
 package com.evan.opensourcepulsebe.github;
 
-import com.evan.opensourcepulsebe.exception.GitHubApiException;
-import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
-import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
-import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
-import com.evan.opensourcepulsebe.github.dto.GitHubRepositorySearchResponse;
-import com.evan.opensourcepulsebe.github.dto.GitHubSearchResponse;
-import com.evan.opensourcepulsebe.issue.IssueService;
-import com.evan.opensourcepulsebe.repository.GitHubRepository;
-import com.evan.opensourcepulsebe.repository.GitHubRepositoryService;
-import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentCaptor;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.test.util.ReflectionTestUtils;
-
-import java.time.Duration;
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.IntStream;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -37,6 +12,30 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+
+import com.evan.opensourcepulsebe.exception.GitHubApiException;
+import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
+import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepositorySearchResponse;
+import com.evan.opensourcepulsebe.github.dto.GitHubSearchResponse;
+import com.evan.opensourcepulsebe.issue.IssueService;
+import com.evan.opensourcepulsebe.repository.GitHubRepository;
+import com.evan.opensourcepulsebe.repository.GitHubRepositoryService;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.IntStream;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class GitHubSyncServiceTest {
@@ -67,9 +66,16 @@ class GitHubSyncServiceTest {
 
     private void discover(GitHubRepository... repositories) {
         List<GitHubRepoItem> items = List.of(repositories).stream()
-                .map(repo -> new GitHubRepoItem(repo.getGithubId(), repo.getName(),
-                        repo.getOwner() + "/" + repo.getName(), repo.getHtmlUrl(), null,
-                        repo.getLanguage(), repo.getStars(), 10, new GitHubRepoItem.GitHubOwnerItem(repo.getOwner())))
+                .map(repo -> new GitHubRepoItem(
+                        repo.getGithubId(),
+                        repo.getName(),
+                        repo.getOwner() + "/" + repo.getName(),
+                        repo.getHtmlUrl(),
+                        null,
+                        repo.getLanguage(),
+                        repo.getStars(),
+                        10,
+                        new GitHubRepoItem.GitHubOwnerItem(repo.getOwner())))
                 .toList();
         when(gitHubClient.searchRepositories("stars:>=1000 archived:false is:public fork:false", "stars", "desc", 100))
                 .thenReturn(new GitHubRepositorySearchResponse(false, items));
@@ -93,8 +99,12 @@ class GitHubSyncServiceTest {
         GitHubRepository repo = repo("spring-projects", "spring-boot");
 
         discover(repo);
-        when(gitHubClient.searchOpenIssues("is:issue is:open no:assignee comments:1..10 repo:spring-projects/spring-boot",
-                "interactions", "desc", 100, 1))
+        when(gitHubClient.searchOpenIssues(
+                        "is:issue is:open no:assignee comments:1..10 repo:spring-projects/spring-boot",
+                        "interactions",
+                        "desc",
+                        100,
+                        1))
                 .thenReturn(new GitHubSearchResponse(2, false, List.of(item1, item2)));
         when(issueService.deleteStaleIssues(any(Instant.class))).thenReturn(4);
 
@@ -195,7 +205,8 @@ class GitHubSyncServiceTest {
     void rateLimit_retriesWithinWindowAndSucceeds() {
         GitHubIssueItem item = issueItem(30L, "owner/repo");
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
-                .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().plusSeconds(10)))
+                .thenThrow(new GitHubRateLimitException(
+                        "rate limited", Instant.now().plusSeconds(10)))
                 .thenReturn(new GitHubSearchResponse(1, false, List.of(item)));
         discover(repo("owner", "repo"));
 
@@ -212,7 +223,8 @@ class GitHubSyncServiceTest {
     void rateLimit_pastRetryAt_fallsBackToSixtySeconds() {
         GitHubIssueItem item = issueItem(31L, "owner/repo");
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
-                .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().minusSeconds(10)))
+                .thenThrow(new GitHubRateLimitException(
+                        "rate limited", Instant.now().minusSeconds(10)))
                 .thenReturn(new GitHubSearchResponse(1, false, List.of(item)));
         discover(repo("owner", "repo"));
 
@@ -226,7 +238,8 @@ class GitHubSyncServiceTest {
     @DisplayName("Rate limit wait exceeding max allowed duration aborts page without sleeping")
     void rateLimit_waitTooLong_abortsPage() {
         when(gitHubClient.searchRepositories(anyString(), anyString(), anyString(), eq(100)))
-                .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().plusSeconds(600)));
+                .thenThrow(new GitHubRateLimitException(
+                        "rate limited", Instant.now().plusSeconds(600)));
 
         syncService.syncBeginnerFriendlyIssues();
 
@@ -239,7 +252,8 @@ class GitHubSyncServiceTest {
     void rateLimit_exceedsMaxRetries_abortsPage() {
         discover(repo("owner", "repo"));
         when(gitHubClient.searchOpenIssues(anyString(), anyString(), anyString(), eq(100), eq(1)))
-                .thenThrow(new GitHubRateLimitException("rate limited", Instant.now().plusSeconds(5)));
+                .thenThrow(new GitHubRateLimitException(
+                        "rate limited", Instant.now().plusSeconds(5)));
 
         syncService.syncBeginnerFriendlyIssues();
 
@@ -258,8 +272,8 @@ class GitHubSyncServiceTest {
         GitHubRepository smallRepo = repo("bad", "repo");
         smallRepo.setStars(999L);
         discover(goodRepo, smallRepo);
-        when(gitHubClient.searchOpenIssues("is:issue is:open no:assignee comments:1..10 repo:good/repo",
-                "interactions", "desc", 100, 1))
+        when(gitHubClient.searchOpenIssues(
+                        "is:issue is:open no:assignee comments:1..10 repo:good/repo", "interactions", "desc", 100, 1))
                 .thenReturn(new GitHubSearchResponse(2, false, List.of(goodItem, badItem)));
 
         syncService.syncBeginnerFriendlyIssues();
@@ -267,14 +281,13 @@ class GitHubSyncServiceTest {
         @SuppressWarnings("unchecked")
         ArgumentCaptor<Map<String, GitHubRepository>> repoCacheCaptor = ArgumentCaptor.forClass(Map.class);
         verify(issueService).upsertAll(eq(List.of(goodItem)), repoCacheCaptor.capture(), any(Instant.class));
-        assertThat(repoCacheCaptor.getValue())
-                .containsOnlyKeys("good/repo")
-                .containsEntry("good/repo", goodRepo);
+        assertThat(repoCacheCaptor.getValue()).containsOnlyKeys("good/repo").containsEntry("good/repo", goodRepo);
     }
 
     @Test
     void searchesEveryGroupBeforeLaterPagesAndRetainsOldIssuesOnIncompleteResults() {
-        discover(IntStream.rangeClosed(1, 11).mapToObj(i -> repo("org", "repo" + i))
+        discover(IntStream.rangeClosed(1, 11)
+                .mapToObj(i -> repo("org", "repo" + i))
                 .toArray(GitHubRepository[]::new));
         GitHubIssueItem first = issueItem(1L, "org/repo1");
         GitHubIssueItem second = issueItem(2L, "org/repo11");
@@ -286,10 +299,14 @@ class GitHubSyncServiceTest {
         syncService.syncBeginnerFriendlyIssues();
 
         ArgumentCaptor<String> queries = ArgumentCaptor.forClass(String.class);
-        verify(gitHubClient, times(3)).searchOpenIssues(queries.capture(), anyString(), anyString(), anyInt(), anyInt());
-        assertThat(queries.getAllValues().getFirst()).contains("repo:org/repo10").doesNotContain("repo:org/repo11");
+        verify(gitHubClient, times(3))
+                .searchOpenIssues(queries.capture(), anyString(), anyString(), anyInt(), anyInt());
+        assertThat(queries.getAllValues().getFirst())
+                .contains("repo:org/repo10")
+                .doesNotContain("repo:org/repo11");
         assertThat(queries.getAllValues().get(1)).endsWith(" repo:org/repo11");
-        assertThat(queries.getAllValues().getLast()).isEqualTo(queries.getAllValues().getFirst());
+        assertThat(queries.getAllValues().getLast())
+                .isEqualTo(queries.getAllValues().getFirst());
         ArgumentCaptor<Instant> started = ArgumentCaptor.forClass(Instant.class);
         ArgumentCaptor<Instant> cutoff = ArgumentCaptor.forClass(Instant.class);
         verify(issueService).upsertAll(eq(List.of(first, second)), anyMap(), started.capture());
@@ -327,8 +344,7 @@ class GitHubSyncServiceTest {
                 "https://api.github.com/repos/" + ownerAndName,
                 now,
                 now,
-                List.of()
-        );
+                List.of());
     }
 
     private static GitHubRepository repo(String owner, String name) {

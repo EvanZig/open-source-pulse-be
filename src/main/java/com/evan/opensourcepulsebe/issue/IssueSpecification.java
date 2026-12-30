@@ -1,24 +1,21 @@
 package com.evan.opensourcepulsebe.issue;
 
+import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
+
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.Expression;
 import jakarta.persistence.criteria.Predicate;
-import org.springframework.data.jpa.domain.Specification;
-
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.Collectors;
-
-import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
+import org.springframework.data.jpa.domain.Specification;
 
 public final class IssueSpecification {
 
-    private IssueSpecification() {
-    }
+    private IssueSpecification() {}
 
     public static Specification<Issue> withFilters(IssueFilters filters) {
-        return Specification
-                .where(isOpen())
+        return Specification.where(isOpen())
                 .and((root, query, cb) -> cb.ge(root.get("repository").get("stars"), MIN_FEED_STARS))
                 .and(hasLanguage(filters.languages()))
                 .and(inRepositories(filters.repositories()))
@@ -34,7 +31,8 @@ public final class IssueSpecification {
 
     public static Specification<Issue> hasLanguage(List<String> languages) {
         if (languages.isEmpty()) return Specification.unrestricted();
-        return (root, query, cb) -> cb.lower(root.get("repository").get("language")).in(languages);
+        return (root, query, cb) ->
+                cb.lower(root.get("repository").get("language")).in(languages);
     }
 
     private static Specification<Issue> inRepositories(List<String> repositories) {
@@ -48,23 +46,27 @@ public final class IssueSpecification {
 
     private static Specification<Issue> hasDifficulty(List<String> difficulties) {
         if (difficulties.isEmpty()) return Specification.unrestricted();
-        String pattern = difficulties.stream().map(level -> switch (level) {
-            case "beginner" -> "good[ -]first[ -]issue|(difficulty[:/] *)?beginner";
-            case "intermediate" -> "(difficulty[:/] *)?intermediate";
-            case "advanced" -> "(difficulty[:/] *)?advanced";
-            default -> throw new IllegalArgumentException("Unknown difficulty: " + level);
-        }).collect(Collectors.joining("|", "^(", ")$"));
+        String pattern = difficulties.stream()
+                .map(level -> switch (level) {
+                    case "beginner" -> "good[ -]first[ -]issue|(difficulty[:/] *)?beginner";
+                    case "intermediate" -> "(difficulty[:/] *)?intermediate";
+                    case "advanced" -> "(difficulty[:/] *)?advanced";
+                    default -> throw new IllegalArgumentException("Unknown difficulty: " + level);
+                })
+                .collect(Collectors.joining("|", "^(", ")$"));
         return matchesLabelPattern(pattern);
     }
 
     private static Specification<Issue> hasIssueType(List<String> types) {
         if (types.isEmpty()) return Specification.unrestricted();
-        String aliases = types.stream().map(type -> switch (type) {
-            case "bug" -> "bug([ _-]?report|:behavior)?|defect";
-            case "feature" -> "(new )?feature([ _-]?request)?|enhancement";
-            case "docs" -> "docs|documentation|api docs";
-            default -> throw new IllegalArgumentException("Unknown issue type: " + type);
-        }).collect(Collectors.joining("|"));
+        String aliases = types.stream()
+                .map(type -> switch (type) {
+                    case "bug" -> "bug([ _-]?report|:behavior)?|defect";
+                    case "feature" -> "(new )?feature([ _-]?request)?|enhancement";
+                    case "docs" -> "docs|documentation|api docs";
+                    default -> throw new IllegalArgumentException("Unknown issue type: " + type);
+                })
+                .collect(Collectors.joining("|"));
         // Accept common namespaces and emoji prefixes, but not arbitrary substrings like "debugging".
         String prefix = "((type|kind|category|issue|site|idea|sweeper|c|d) *[:/-] *|[^[:alnum:][:space:]]+ +)?";
         return matchesLabelPattern("^" + prefix + "(" + aliases + ")$");
@@ -72,9 +74,12 @@ public final class IssueSpecification {
 
     private static Specification<Issue> matchesLabelPattern(String pattern) {
         // PostgreSQL's 'in' flags match case-insensitively, one complete label per line.
-        return (root, query, cb) -> cb.isTrue(cb.function("regexp_like", Boolean.class,
+        return (root, query, cb) -> cb.isTrue(cb.function(
+                "regexp_like",
+                Boolean.class,
                 cb.function("array_to_string", String.class, root.get("labels"), cb.literal("\n")),
-                cb.literal(pattern), cb.literal("in")));
+                cb.literal(pattern),
+                cb.literal("in")));
     }
 
     /**
@@ -86,11 +91,8 @@ public final class IssueSpecification {
             if (label == null || label.isBlank()) {
                 return null;
             }
-            Expression<Integer> pos = cb.function(
-                    "array_position",
-                    Integer.class,
-                    root.get("labels"),
-                    cb.literal(label.trim()));
+            Expression<Integer> pos =
+                    cb.function("array_position", Integer.class, root.get("labels"), cb.literal(label.trim()));
             return cb.greaterThan(pos, 0);
         };
     }
@@ -103,8 +105,8 @@ public final class IssueSpecification {
             String pattern = likePattern(search);
             var repo = root.get("repository");
             Expression<String> fullName = cb.concat(cb.concat(repo.get("owner"), "/"), repo.get("name"));
-            Expression<String> labels = cb.function(
-                    "array_to_string", String.class, root.get("labels"), cb.literal("\n"));
+            Expression<String> labels =
+                    cb.function("array_to_string", String.class, root.get("labels"), cb.literal("\n"));
             return cb.or(
                     like(cb, root.get("title"), pattern),
                     like(cb, root.get("bodySnippet"), pattern),
@@ -114,7 +116,8 @@ public final class IssueSpecification {
     }
 
     private static String likePattern(String search) {
-        String escaped = search.trim().toLowerCase(Locale.ROOT)
+        String escaped = search.trim()
+                .toLowerCase(Locale.ROOT)
                 .replace("\\", "\\\\")
                 .replace("%", "\\%")
                 .replace("_", "\\_");

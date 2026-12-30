@@ -1,23 +1,22 @@
 package com.evan.opensourcepulsebe.repository;
 
-import com.evan.opensourcepulsebe.github.GitHubClient;
-import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
-import com.evan.opensourcepulsebe.repository.mapper.GitHubRepositoryMapper;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
-import org.mockito.Mock;
-import org.mockito.junit.jupiter.MockitoExtension;
-
-import java.util.Optional;
-
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+
+import com.evan.opensourcepulsebe.github.GitHubClient;
+import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
+import com.evan.opensourcepulsebe.repository.mapper.GitHubRepositoryMapper;
+import java.util.Optional;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
 @ExtendWith(MockitoExtension.class)
 class GitHubRepositoryServiceTest {
@@ -51,8 +50,14 @@ class GitHubRepositoryServiceTest {
     @DisplayName("findOrFetchByOwnerAndName fetches from GitHub and saves when absent from DB")
     void findOrFetch_missingInDb_fetchesAndSaves() {
         GitHubRepoItem dto = new GitHubRepoItem(
-                10L, "spring-boot", "spring-projects/spring-boot",
-                "https://github.com/spring-projects/spring-boot", "desc", "Java", 75_000L, 500,
+                10L,
+                "spring-boot",
+                "spring-projects/spring-boot",
+                "https://github.com/spring-projects/spring-boot",
+                "desc",
+                "Java",
+                75_000L,
+                500,
                 new GitHubRepoItem.GitHubOwnerItem("spring-projects"));
         GitHubRepository mapped = repo(10L, "spring-projects", "spring-boot");
 
@@ -73,8 +78,14 @@ class GitHubRepositoryServiceTest {
     @DisplayName("findOrFetchByOwnerAndName returns existing record by githubId for renamed repositories")
     void findOrFetch_renamedRepo_returnsExistingByGithubId() {
         GitHubRepoItem dto = new GitHubRepoItem(
-                42L, "new-name", "new-org/new-name",
-                "https://github.com/new-org/new-name", "desc", "Java", 1000L, 10,
+                42L,
+                "new-name",
+                "new-org/new-name",
+                "https://github.com/new-org/new-name",
+                "desc",
+                "Java",
+                1000L,
+                10,
                 new GitHubRepoItem.GitHubOwnerItem("new-org"));
         GitHubRepository existingById = repo(42L, "old-org", "old-name");
 
@@ -94,7 +105,8 @@ class GitHubRepositoryServiceTest {
     @DisplayName("findByOwnerAndName, findByGithubId, and save delegate to repository")
     void delegationMethods_delegateToRepoRepository() {
         GitHubRepository entity = repo(99L, "org", "name");
-        when(repoRepository.findByOwnerIgnoreCaseAndNameIgnoreCase("org", "name")).thenReturn(Optional.of(entity));
+        when(repoRepository.findByOwnerIgnoreCaseAndNameIgnoreCase("org", "name"))
+                .thenReturn(Optional.of(entity));
         when(repoRepository.findByGithubId(99L)).thenReturn(Optional.of(entity));
         when(repoRepository.save(entity)).thenReturn(entity);
 

@@ -1,5 +1,7 @@
 package com.evan.opensourcepulsebe.github;
 
+import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
+
 import com.evan.opensourcepulsebe.exception.GitHubApiException;
 import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
@@ -8,21 +10,18 @@ import com.evan.opensourcepulsebe.github.dto.GitHubSearchResponse;
 import com.evan.opensourcepulsebe.issue.IssueService;
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
 import com.evan.opensourcepulsebe.repository.GitHubRepositoryService;
-import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
-import org.springframework.stereotype.Service;
-import org.springframework.web.client.RestClientException;
-
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
-
-import static com.evan.opensourcepulsebe.repository.GitHubRepository.MIN_FEED_STARS;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
+import org.springframework.stereotype.Service;
+import org.springframework.web.client.RestClientException;
 
 @Slf4j
 @Service
@@ -51,9 +50,11 @@ public class GitHubSyncService {
         Instant syncStartedAt = Instant.now();
 
         try {
-            GitHubRepositorySearchResponse discovery = withRateLimitRetry(() ->
-                    gitHubClient.searchRepositories(REPOSITORY_QUERY, "stars", "desc", PER_PAGE));
-            if (discovery == null || discovery.items() == null || discovery.items().isEmpty()) {
+            GitHubRepositorySearchResponse discovery = withRateLimitRetry(
+                    () -> gitHubClient.searchRepositories(REPOSITORY_QUERY, "stars", "desc", PER_PAGE));
+            if (discovery == null
+                    || discovery.items() == null
+                    || discovery.items().isEmpty()) {
                 log.warn("No repositories discovered; keeping the previous feed.");
                 return;
             }
@@ -74,13 +75,18 @@ public class GitHubSyncService {
             issueService.upsertAll(result.issues(), repositories, syncStartedAt);
             if (!discovery.incompleteResults() && result.complete()) {
                 int pruned = issueService.deleteStaleIssues(syncStartedAt);
-                log.info("Feed refreshed with {} issues; pruned {} outside the snapshot.",
-                        result.issues().size(), pruned);
+                log.info(
+                        "Feed refreshed with {} issues; pruned {} outside the snapshot.",
+                        result.issues().size(),
+                        pruned);
             } else {
                 Instant fallbackCutoff = syncStartedAt.minus(staleRetentionDays, ChronoUnit.DAYS);
                 int pruned = issueService.deleteStaleIssues(fallbackCutoff);
-                log.warn("Partial sync complete. Processed {} issues before stopping; pruned {} issues older than {} days.",
-                        result.issues().size(), pruned, staleRetentionDays);
+                log.warn(
+                        "Partial sync complete. Processed {} issues before stopping; pruned {} issues older than {} days.",
+                        result.issues().size(),
+                        pruned,
+                        staleRetentionDays);
             }
 
         } catch (Exception e) {
@@ -128,8 +134,8 @@ public class GitHubSyncService {
                     complete = false;
                 }
             }
-            if (!response.items().isEmpty() &&
-                    (response.totalCount() == null || search.page() * PER_PAGE < response.totalCount())) {
+            if (!response.items().isEmpty()
+                    && (response.totalCount() == null || search.page() * PER_PAGE < response.totalCount())) {
                 pending.add(new IssueSearch(search.repositories(), search.page() + 1));
             }
         }
@@ -139,15 +145,16 @@ public class GitHubSyncService {
 
     private void pauseBeforeNextPage(int page) {
         if (page > 1) {
-            log.info("Pausing {}s before fetching page {} to respect GitHub rate limits...",
-                    PAGE_DELAY_MS / 1000, page);
+            log.info(
+                    "Pausing {}s before fetching page {} to respect GitHub rate limits...", PAGE_DELAY_MS / 1000, page);
             sleep(PAGE_DELAY_MS);
         }
     }
 
     private record IssueSearch(List<String> repositories, int page) {
         String query() {
-            return ISSUE_QUERY + repositories.stream().map(repo -> "repo:" + repo).collect(Collectors.joining(" "));
+            return ISSUE_QUERY
+                    + repositories.stream().map(repo -> "repo:" + repo).collect(Collectors.joining(" "));
         }
     }
 
@@ -167,19 +174,23 @@ public class GitHubSyncService {
                     wait = Duration.ofSeconds(60);
                 }
                 if (wait.compareTo(MAX_RATE_LIMIT_WAIT) > 0) {
-                    log.warn("Rate limit wait duration ({}s) exceeds maximum allowed ({}s).",
-                            wait.toSeconds(), MAX_RATE_LIMIT_WAIT.toSeconds());
+                    log.warn(
+                            "Rate limit wait duration ({}s) exceeds maximum allowed ({}s).",
+                            wait.toSeconds(),
+                            MAX_RATE_LIMIT_WAIT.toSeconds());
                     throw e;
                 }
-                log.info("Rate limited (attempt {}/{}). Waiting {}s before retrying...",
-                        attempt, MAX_PAGE_RETRIES, wait.toSeconds());
+                log.info(
+                        "Rate limited (attempt {}/{}). Waiting {}s before retrying...",
+                        attempt,
+                        MAX_PAGE_RETRIES,
+                        wait.toSeconds());
                 sleep(wait.toMillis());
             }
         }
     }
 
-    private record FetchResult(List<GitHubIssueItem> issues, boolean complete) {
-    }
+    private record FetchResult(List<GitHubIssueItem> issues, boolean complete) {}
 
     void sleep(long millis) {
         try {

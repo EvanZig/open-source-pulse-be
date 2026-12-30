@@ -13,12 +13,8 @@ public record GitHubRepoItem(
         String language,
         @JsonProperty("stargazers_count") Long stargazersCount,
         @JsonProperty("open_issues_count") Integer openIssuesCount,
-        GitHubOwnerItem owner
-) {
+        GitHubOwnerItem owner) {
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record GitHubOwnerItem(
-            String login
-    ) {
-    }
+    public record GitHubOwnerItem(String login) {}
 }

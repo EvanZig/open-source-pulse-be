@@ -1,5 +1,8 @@
 package com.evan.opensourcepulsebe;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
 import com.evan.opensourcepulsebe.config.CacheNames;
 import com.evan.opensourcepulsebe.exception.ResourceNotFoundException;
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
@@ -7,6 +10,9 @@ import com.evan.opensourcepulsebe.github.dto.GitHubRepoItem;
 import com.evan.opensourcepulsebe.issue.IssueFilters;
 import com.evan.opensourcepulsebe.issue.IssueService;
 import com.evan.opensourcepulsebe.repository.GitHubRepositoryService;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -17,13 +23,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.data.domain.PageRequest;
 import org.testcontainers.containers.GenericContainer;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @Import(TestcontainersConfiguration.class)
 @SpringBootTest(properties = "app.scheduling.enabled=false")
@@ -44,9 +43,21 @@ class OpenSourcePulseBeApplicationTests {
             @Autowired IssueService issues,
             @Autowired CacheManager caches) {
         Instant now = Instant.now();
-        var repo = repositories.refreshDiscovered(List.of(repository("project", 1000L))).getFirst();
-        var item = new GitHubIssueItem(42L, 1, "Issue", "https://github.com/org/project/issues/1",
-                "open", "body", 2, "https://api.github.com/repos/org/project", now, now, List.of());
+        var repo = repositories
+                .refreshDiscovered(List.of(repository("project", 1000L)))
+                .getFirst();
+        var item = new GitHubIssueItem(
+                42L,
+                1,
+                "Issue",
+                "https://github.com/org/project/issues/1",
+                "open",
+                "body",
+                2,
+                "https://api.github.com/repos/org/project",
+                now,
+                now,
+                List.of());
         issues.upsertAll(List.of(item), Map.of("org/project", repo), now);
 
         var request = PageRequest.of(0, 12);
@@ -59,16 +70,27 @@ class OpenSourcePulseBeApplicationTests {
         assertThat(issues.findById(id).repository().stars()).isEqualTo(1000L);
         assertThat(caches.getCache(CacheNames.ISSUE_BY_ID).get(id)).isNotNull();
 
-        var refreshed = repositories.refreshDiscovered(List.of(repository("renamed", 999L))).getFirst();
+        var refreshed = repositories
+                .refreshDiscovered(List.of(repository("renamed", 999L)))
+                .getFirst();
         assertThat(refreshed.getId()).isEqualTo(repo.getId());
         assertThat(refreshed.getName()).isEqualTo("renamed");
         assertThat(refreshed.getStars()).isEqualTo(999L);
-        assertThat(issues.searchIssues(IssueFilters.NONE, request).totalElements()).isZero();
+        assertThat(issues.searchIssues(IssueFilters.NONE, request).totalElements())
+                .isZero();
         assertThatThrownBy(() -> issues.findById(id)).isInstanceOf(ResourceNotFoundException.class);
     }
 
     private GitHubRepoItem repository(String name, long stars) {
-        return new GitHubRepoItem(7L, name, "org/" + name, "https://github.com/org/" + name,
-                "description", "Java", stars, 1, new GitHubRepoItem.GitHubOwnerItem("org"));
+        return new GitHubRepoItem(
+                7L,
+                name,
+                "org/" + name,
+                "https://github.com/org/" + name,
+                "description",
+                "Java",
+                stars,
+                1,
+                new GitHubRepoItem.GitHubOwnerItem("org"));
     }
 }

@@ -2,6 +2,9 @@ package com.evan.opensourcepulsebe.github;
 
 import com.evan.opensourcepulsebe.exception.GitHubApiException;
 import com.evan.opensourcepulsebe.exception.GitHubRateLimitException;
+import java.net.http.HttpClient;
+import java.time.Duration;
+import java.time.Instant;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -12,10 +15,6 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.support.RestClientAdapter;
 import org.springframework.web.service.invoker.HttpServiceProxyFactory;
-
-import java.net.http.HttpClient;
-import java.time.Duration;
-import java.time.Instant;
 
 @Slf4j
 @Configuration
@@ -35,34 +34,32 @@ public class GitHubClientConfig {
     }
 
     GitHubClient createGitHubClient(RestClient.Builder builder, String token) {
-        builder
-                .baseUrl("https://api.github.com")
+        builder.baseUrl("https://api.github.com")
                 .defaultHeader("Accept", "application/vnd.github+json")
                 .defaultHeader("X-GitHub-Api-Version", "2022-11-28")
                 .defaultHeader("User-Agent", "OpenSourcePulse-BE")
-
                 .defaultStatusHandler(HttpStatusCode::is4xxClientError, (req, res) -> {
                     String body = readBodySafely(res.getBody());
                     Instant retryAt = rateLimitRetryAt(res.getStatusCode(), res.getHeaders(), body);
                     if (retryAt != null) {
-                        log.warn("GitHub rate limit hit ({}), retry allowed at {}. Response: {}",
-                                res.getStatusCode(), retryAt, abbreviate(body));
+                        log.warn(
+                                "GitHub rate limit hit ({}), retry allowed at {}. Response: {}",
+                                res.getStatusCode(),
+                                retryAt,
+                                abbreviate(body));
                         throw new GitHubRateLimitException(
                                 "GitHub rate limit exceeded, retry at " + retryAt + ": " + abbreviate(body), retryAt);
                     }
-                    log.error("GitHub API client error: {} {} — {}",
-                            res.getStatusCode(), res.getStatusText(), body);
+                    log.error("GitHub API client error: {} {} — {}", res.getStatusCode(), res.getStatusText(), body);
                     throw new GitHubApiException(
                             "GitHub API returned " + res.getStatusCode() + ": " + abbreviate(body));
                 })
                 .defaultStatusHandler(HttpStatusCode::is5xxServerError, (req, res) -> {
                     String body = readBodySafely(res.getBody());
-                    log.error("GitHub API server error: {} {} — {}",
-                            res.getStatusCode(), res.getStatusText(), body);
+                    log.error("GitHub API server error: {} {} — {}", res.getStatusCode(), res.getStatusText(), body);
                     throw new GitHubApiException(
                             "GitHub API returned " + res.getStatusCode() + ": " + abbreviate(body));
                 });
-
 
         if (token != null && !token.isBlank()) {
             builder.defaultHeader("Authorization", "Bearer " + token);
@@ -74,7 +71,8 @@ public class GitHubClientConfig {
 
         RestClient restClient = builder.build();
         RestClientAdapter adapter = RestClientAdapter.create(restClient);
-        HttpServiceProxyFactory factory = HttpServiceProxyFactory.builderFor(adapter).build();
+        HttpServiceProxyFactory factory =
+                HttpServiceProxyFactory.builderFor(adapter).build();
 
         return factory.createClient(GitHubClient.class);
     }

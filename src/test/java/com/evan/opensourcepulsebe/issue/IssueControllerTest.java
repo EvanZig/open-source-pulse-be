@@ -1,8 +1,21 @@
 package com.evan.opensourcepulsebe.issue;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
 import com.evan.opensourcepulsebe.common.dto.PagedResponse;
 import com.evan.opensourcepulsebe.exception.ResourceNotFoundException;
 import com.evan.opensourcepulsebe.issue.dto.IssueSummaryResponse;
+import java.io.IOException;
+import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -14,20 +27,6 @@ import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
-
-import java.io.IOException;
-import java.time.Instant;
-import java.util.List;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
  * Web-layer slice test for {@link IssueController}.
@@ -45,9 +44,16 @@ class IssueControllerTest {
     private IssueService issueService;
 
     private static final IssueSummaryResponse SAMPLE = new IssueSummaryResponse(
-            1L, 100L, 7, "Fix memory leak",
-            "https://github.com/facebook/react/issues/7", "open", "snippet",
-            List.of("good first issue"), 3, Instant.parse("2026-10-01T00:00:00Z"),
+            1L,
+            100L,
+            7,
+            "Fix memory leak",
+            "https://github.com/facebook/react/issues/7",
+            "open",
+            "snippet",
+            List.of("good first issue"),
+            3,
+            Instant.parse("2026-10-01T00:00:00Z"),
             new IssueSummaryResponse.RepositorySummary(
                     10L, "facebook", "react", "https://github.com/facebook/react", 200_000L, "JavaScript"));
 
@@ -126,8 +132,13 @@ class IssueControllerTest {
                 .andExpect(status().isOk());
 
         ArgumentCaptor<Pageable> captor = ArgumentCaptor.forClass(Pageable.class);
-        var filters = new IssueFilters(List.of("java", "typescript"), List.of("org/one", "org/two"),
-                List.of("beginner"), List.of("bug", "feature"), "good first issue", "docker");
+        var filters = new IssueFilters(
+                List.of("java", "typescript"),
+                List.of("org/one", "org/two"),
+                List.of("beginner"),
+                List.of("bug", "feature"),
+                "good first issue",
+                "docker");
         verify(issueService).searchIssues(eq(filters), captor.capture());
         assertThat(captor.getValue().getPageNumber()).isEqualTo(2);
         assertThat(captor.getValue().getPageSize()).isEqualTo(5);
@@ -147,8 +158,7 @@ class IssueControllerTest {
     @Test
     @DisplayName("GET /api/v1/issues/{id} maps a missing issue to 404 NOT FOUND via GlobalExceptionHandler")
     void getByIdNotFound() throws Exception {
-        when(issueService.findById(99L))
-                .thenThrow(new ResourceNotFoundException("Issue not found with id: 99"));
+        when(issueService.findById(99L)).thenThrow(new ResourceNotFoundException("Issue not found with id: 99"));
 
         mockMvc.perform(get("/api/v1/issues/99"))
                 .andExpect(status().isNotFound())
@@ -158,4 +168,3 @@ class IssueControllerTest {
                 .andExpect(jsonPath("$.path").value("/api/v1/issues/99"));
     }
 }
-

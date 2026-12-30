@@ -25,24 +25,26 @@ import tools.jackson.databind.json.JsonMapper;
 public class CacheConfig implements CachingConfigurer {
 
     @Bean
-    RedisCacheManagerBuilderCustomizer redisCacheCustomizer(RedisConnectionFactory connectionFactory,
-                                                            JsonMapper jsonMapper) {
-        JavaType issuePage = jsonMapper.getTypeFactory()
-                .constructParametricType(PagedResponse.class, IssueSummaryResponse.class);
+    RedisCacheManagerBuilderCustomizer redisCacheCustomizer(
+            RedisConnectionFactory connectionFactory, JsonMapper jsonMapper) {
+        JavaType issuePage =
+                jsonMapper.getTypeFactory().constructParametricType(PagedResponse.class, IssueSummaryResponse.class);
         JavaType issue = jsonMapper.getTypeFactory().constructType(IssueSummaryResponse.class);
 
         return builder -> {
             RedisCacheConfiguration defaults = builder.cacheDefaults();
             builder
                     // Finish eviction before a post-sync read can reuse an old page or issue.
-                    .cacheWriter(RedisCacheWriter.create(connectionFactory, writer ->
-                            writer.batchStrategy(BatchStrategies.scan(1000)).immediateWrites()))
+                    .cacheWriter(RedisCacheWriter.create(
+                            connectionFactory,
+                            writer -> writer.batchStrategy(BatchStrategies.scan(1000))
+                                    .immediateWrites()))
                     .transactionAware()
                     .disableCreateOnMissingCache()
-                    .withCacheConfiguration(CacheNames.ISSUE_SEARCH,
-                            defaults.serializeValuesWith(json(jsonMapper, issuePage)))
-                    .withCacheConfiguration(CacheNames.ISSUE_BY_ID,
-                            defaults.serializeValuesWith(json(jsonMapper, issue)));
+                    .withCacheConfiguration(
+                            CacheNames.ISSUE_SEARCH, defaults.serializeValuesWith(json(jsonMapper, issuePage)))
+                    .withCacheConfiguration(
+                            CacheNames.ISSUE_BY_ID, defaults.serializeValuesWith(json(jsonMapper, issue)));
         };
     }
 
@@ -66,8 +68,10 @@ public class CacheConfig implements CachingConfigurer {
 
             @Override
             public void handleCacheClearError(RuntimeException ex, Cache cache) {
-                log.error("Cache CLEAR failed [cache={}], stale entries remain until TTL expiry: {}",
-                        cache.getName(), ex.getMessage());
+                log.error(
+                        "Cache CLEAR failed [cache={}], stale entries remain until TTL expiry: {}",
+                        cache.getName(),
+                        ex.getMessage());
             }
         };
     }

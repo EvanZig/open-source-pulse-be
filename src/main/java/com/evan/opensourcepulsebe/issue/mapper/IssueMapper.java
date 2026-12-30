@@ -3,22 +3,22 @@ package com.evan.opensourcepulsebe.issue.mapper;
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
 import com.evan.opensourcepulsebe.github.dto.GitHubLabelItem;
 import com.evan.opensourcepulsebe.issue.Issue;
+import com.evan.opensourcepulsebe.issue.dto.IssueSummaryResponse;
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.Collectors;
 import org.mapstruct.Mapper;
 import org.mapstruct.Mapping;
 import org.mapstruct.MappingTarget;
 import org.mapstruct.Named;
 import org.mapstruct.ReportingPolicy;
 
-import java.time.Instant;
-
-import com.evan.opensourcepulsebe.issue.dto.IssueSummaryResponse;
-
-import java.util.ArrayList;
-import java.util.List;
-import java.util.stream.Collectors;
-
-@Mapper(componentModel = "spring", unmappedTargetPolicy = ReportingPolicy.ERROR, imports = {Instant.class})
+@Mapper(
+        componentModel = "spring",
+        unmappedTargetPolicy = ReportingPolicy.ERROR,
+        imports = {Instant.class})
 public interface IssueMapper {
 
     IssueSummaryResponse toSummaryResponse(Issue entity);
@@ -39,7 +39,7 @@ public interface IssueMapper {
     @Mapping(target = "labels", source = "dto.labels", qualifiedByName = "mapLabels")
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
-    @Mapping(target = "lastSeenAt", ignore = true) 
+    @Mapping(target = "lastSeenAt", ignore = true)
     Issue toEntity(GitHubIssueItem dto, GitHubRepository repository);
 
     @Mapping(target = "id", ignore = true)
@@ -50,7 +50,7 @@ public interface IssueMapper {
     @Mapping(target = "githubCreatedAt", ignore = true) // shouldn't change
     @Mapping(target = "createdAt", ignore = true)
     @Mapping(target = "updatedAt", ignore = true)
-    @Mapping(target = "lastSeenAt", ignore = true) 
+    @Mapping(target = "lastSeenAt", ignore = true)
     @Mapping(target = "title", source = "title", qualifiedByName = "truncate500")
     @Mapping(target = "bodySnippet", source = "body", qualifiedByName = "truncateBody")
     @Mapping(target = "commentsCount", source = "comments", defaultValue = "0")
@@ -60,8 +60,7 @@ public interface IssueMapper {
 
     @Named("truncate500")
     default String truncate500(String text) {
-        if (text == null)
-            return null;
+        if (text == null) return null;
         return text.length() > 500 ? text.substring(0, 500) : text;
     }
 
@@ -69,8 +68,7 @@ public interface IssueMapper {
 
     @Named("truncateBody")
     default String truncateBody(String text) {
-        if (text == null)
-            return null;
+        if (text == null) return null;
         return text.length() > BODY_SNIPPET_LIMIT ? text.substring(0, BODY_SNIPPET_LIMIT) : text;
     }
 
@@ -78,10 +76,7 @@ public interface IssueMapper {
     // entity's existing list.
     @Named("mapLabels")
     default List<String> mapLabels(List<GitHubLabelItem> labels) {
-        if (labels == null)
-            return new ArrayList<>();
-        return labels.stream()
-                .map(GitHubLabelItem::name)
-                .collect(Collectors.toCollection(ArrayList::new));
+        if (labels == null) return new ArrayList<>();
+        return labels.stream().map(GitHubLabelItem::name).collect(Collectors.toCollection(ArrayList::new));
     }
 }

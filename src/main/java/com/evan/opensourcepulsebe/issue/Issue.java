@@ -2,23 +2,20 @@ package com.evan.opensourcepulsebe.issue;
 
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
 import jakarta.persistence.*;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.annotations.UpdateTimestamp;
 import org.hibernate.type.SqlTypes;
 
-import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
-
 @Entity
 @Getter
 @Setter
-@Table(name = "issues",
-uniqueConstraints = @UniqueConstraint(name = "uk_issues_github_id", columnNames = "github_id")
-)
+@Table(name = "issues", uniqueConstraints = @UniqueConstraint(name = "uk_issues_github_id", columnNames = "github_id"))
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
 @AllArgsConstructor
 @Builder
@@ -27,7 +24,7 @@ public class Issue {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name="github_id", nullable = false, updatable = false)
+    @Column(name = "github_id", nullable = false, updatable = false)
     private Long githubId;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
@@ -88,5 +85,4 @@ public class Issue {
     public int hashCode() {
         return getClass().hashCode();
     }
-
 }

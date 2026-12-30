@@ -1,11 +1,25 @@
 package com.evan.opensourcepulsebe.issue;
 
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
 import com.evan.opensourcepulsebe.common.dto.PagedResponse;
 import com.evan.opensourcepulsebe.exception.ResourceNotFoundException;
 import com.evan.opensourcepulsebe.github.dto.GitHubIssueItem;
 import com.evan.opensourcepulsebe.issue.dto.IssueSummaryResponse;
 import com.evan.opensourcepulsebe.issue.mapper.IssueMapper;
 import com.evan.opensourcepulsebe.repository.GitHubRepository;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -19,21 +33,6 @@ import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * Unit tests for {@link IssueService}.
@@ -73,9 +72,8 @@ class IssueServiceTest {
                     .thenReturn(new PageImpl<>(List.of(issue), pageable, 1));
             when(issueMapper.toSummaryResponse(issue)).thenReturn(dto);
 
-            PagedResponse<IssueSummaryResponse> result =
-                    issueService.searchIssues(new IssueFilters(List.of("java"), null, null, null,
-                            "good first issue", null), pageable);
+            PagedResponse<IssueSummaryResponse> result = issueService.searchIssues(
+                    new IssueFilters(List.of("java"), null, null, null, "good first issue", null), pageable);
 
             assertThat(result.content()).containsExactly(dto);
             assertThat(result.totalElements()).isEqualTo(1);
@@ -91,8 +89,8 @@ class IssueServiceTest {
             when(issueRepository.findAll(any(Specification.class), eq(pageable)))
                     .thenReturn(new PageImpl<>(List.of(), pageable, 0));
 
-            PagedResponse<IssueSummaryResponse> result =
-                    issueService.searchIssues(new IssueFilters(null, null, null, null, null, "nothing-matches"), pageable);
+            PagedResponse<IssueSummaryResponse> result = issueService.searchIssues(
+                    new IssueFilters(null, null, null, null, null, "nothing-matches"), pageable);
 
             assertThat(result.content()).isEmpty();
             assertThat(result.totalElements()).isZero();
@@ -110,7 +108,8 @@ class IssueServiceTest {
         void found() {
             Issue issue = issue(42L, 4200L);
             IssueSummaryResponse dto = summary(42L, 4200L);
-            when(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(42L, 1000L)).thenReturn(Optional.of(issue));
+            when(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(42L, 1000L))
+                    .thenReturn(Optional.of(issue));
             when(issueMapper.toSummaryResponse(issue)).thenReturn(dto);
 
             assertThat(issueService.findById(42L)).isEqualTo(dto);
@@ -119,7 +118,8 @@ class IssueServiceTest {
         @Test
         @DisplayName("throws ResourceNotFoundException when the issue does not exist")
         void notFound() {
-            when(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(99L, 1000L)).thenReturn(Optional.empty());
+            when(issueRepository.findByIdAndRepositoryStarsGreaterThanEqual(99L, 1000L))
+                    .thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> issueService.findById(99L))
                     .isInstanceOf(ResourceNotFoundException.class)
@@ -134,8 +134,12 @@ class IssueServiceTest {
     class UpsertAll {
 
         private final GitHubRepository repo = GitHubRepository.builder()
-                .githubId(1L).owner("facebook").name("react")
-                .htmlUrl("https://github.com/facebook/react").stars(200_000L).language("JavaScript")
+                .githubId(1L)
+                .owner("facebook")
+                .name("react")
+                .htmlUrl("https://github.com/facebook/react")
+                .stars(200_000L)
+                .language("JavaScript")
                 .build();
 
         private final Map<String, GitHubRepository> repoCache = Map.of("facebook/react", repo);
@@ -248,16 +252,32 @@ class IssueServiceTest {
     }
 
     private static IssueSummaryResponse summary(Long id, Long githubId) {
-        return new IssueSummaryResponse(id, githubId, 1, "Fix the thing",
-                "https://github.com/facebook/react/issues/1", "open", null,
-                List.of("good first issue"), 0, SEEN_AT, null);
+        return new IssueSummaryResponse(
+                id,
+                githubId,
+                1,
+                "Fix the thing",
+                "https://github.com/facebook/react/issues/1",
+                "open",
+                null,
+                List.of("good first issue"),
+                0,
+                SEEN_AT,
+                null);
     }
 
     private static GitHubIssueItem gitHubItem(Long githubId, String ownerAndName) {
-        return new GitHubIssueItem(githubId, 1, "Fix the thing",
-                "https://github.com/" + ownerAndName + "/issues/1", "open", "body", 2,
+        return new GitHubIssueItem(
+                githubId,
+                1,
+                "Fix the thing",
+                "https://github.com/" + ownerAndName + "/issues/1",
+                "open",
+                "body",
+                2,
                 "https://api.github.com/repos/" + ownerAndName,
-                SEEN_AT, SEEN_AT, List.of());
+                SEEN_AT,
+                SEEN_AT,
+                List.of());
     }
 }
-

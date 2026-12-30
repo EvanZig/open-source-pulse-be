@@ -15,12 +15,5 @@ public record IssueSummaryResponse(
         Integer commentsCount,
         Instant githubCreatedAt,
         RepositorySummary repository) {
-    public record RepositorySummary(
-            Long id,
-            String owner,
-            String name,
-            String htmlUrl,
-            Long stars,
-            String language) {
-    }
+    public record RepositorySummary(Long id, String owner, String name, String htmlUrl, Long stars, String language) {}
 }

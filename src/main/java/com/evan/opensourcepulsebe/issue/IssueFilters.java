@@ -4,8 +4,13 @@ import java.util.List;
 import java.util.Locale;
 
 /** Canonical values shared by the database query and the Redis cache key. */
-public record IssueFilters(List<String> languages, List<String> repositories,
-                           List<String> difficulties, List<String> issueTypes, String label, String search) {
+public record IssueFilters(
+        List<String> languages,
+        List<String> repositories,
+        List<String> difficulties,
+        List<String> issueTypes,
+        String label,
+        String search) {
 
     public static final IssueFilters NONE = new IssueFilters(null, null, null, null, null, null);
 

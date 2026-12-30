@@ -1,14 +1,13 @@
 package com.evan.opensourcepulsebe.issue;
 
-import org.springframework.cache.interceptor.KeyGenerator;
-import org.springframework.data.domain.Pageable;
-import org.springframework.stereotype.Component;
-
 import java.lang.reflect.Method;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.stream.Collectors;
+import org.springframework.cache.interceptor.KeyGenerator;
+import org.springframework.data.domain.Pageable;
+import org.springframework.stereotype.Component;
 
 /**
  * Builds cache keys for {@link IssueService#searchIssues}. Filters are normalized the same way
@@ -21,7 +20,8 @@ public class IssueSearchKeyGenerator implements KeyGenerator {
 
     @Override
     public Object generate(Object target, Method method, Object... params) {
-        if (params.length != 2 || !(params[0] instanceof IssueFilters filters)
+        if (params.length != 2
+                || !(params[0] instanceof IssueFilters filters)
                 || !(params[1] instanceof Pageable pageable)) {
             throw new IllegalStateException("Unsupported method for " + BEAN_NAME + ": " + method);
         }

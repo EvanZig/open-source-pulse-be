@@ -2,6 +2,7 @@ package com.evan.opensourcepulsebe.issue;
 
 import com.evan.opensourcepulsebe.common.dto.PagedResponse;
 import com.evan.opensourcepulsebe.issue.dto.IssueSummaryResponse;
+import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -9,8 +10,6 @@ import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/v1/issues")
@@ -31,7 +30,9 @@ public class IssueController {
         var filters = new IssueFilters(language, repo, difficulty, type, label, search);
         // Issues can share an update timestamp. Break ties consistently across page boundaries.
         if (pageable.getSort().getOrderFor("id") == null) {
-            pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
+            pageable = PageRequest.of(
+                    pageable.getPageNumber(),
+                    pageable.getPageSize(),
                     pageable.getSort().and(Sort.by(Sort.Direction.DESC, "id")));
         }
         return ResponseEntity.ok(issueService.searchIssues(filters, pageable));

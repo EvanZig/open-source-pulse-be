@@ -1,5 +1,9 @@
 package com.evan.opensourcepulsebe.issue;
 
+import java.time.Instant;
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
@@ -9,12 +13,6 @@ import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
-
-import java.time.Instant;
-import java.util.Collection;
-import java.util.List;
-import java.util.Optional;
-
 
 public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecificationExecutor<Issue> {
 
@@ -43,4 +41,3 @@ public interface IssueRepository extends JpaRepository<Issue, Long>, JpaSpecific
     @Query("DELETE FROM Issue i WHERE i.lastSeenAt < :seenAt")
     int deleteByLastSeenAtBefore(@Param("seenAt") Instant seenAt);
 }
-
