@@ -5,6 +5,7 @@ on:
     branches: [ main ]
   pull_request:
     branches: [ main ]
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -18,6 +19,9 @@ jobs:
     name: Build & Test
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      contents: read
+      checks: write
 
     steps:
       - name: Check out repository
@@ -32,14 +36,29 @@ jobs:
           java-version: '21'
           cache: 'maven'
 
+      - name: Check code formatting (Spotless)
+        run: ./mvnw --batch-mode --no-transfer-progress spotless:check
+
       - name: Build, test & verify
-        run: ./mvnw --batch-mode --no-transfer-progress verify
+        run: ./mvnw --batch-mode --no-transfer-progress verify -Dspotless.check.skip=true
+
+      - name: Publish JUnit Test Results
+        uses: dorny/test-reporter@v3
+        if: ${{ !cancelled() }}
+        with:
+          name: JUnit Test Results
+          path: target/*-reports/TEST-*.xml
+          reporter: java-junit
+          fail-on-empty: 'false'
+          fail-on-error: 'true'
+          use-actions-summary: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
 
       - name: Report JaCoCo Code Coverage
+        if: ${{ !cancelled() }}
         run: |
           CSV="target/site/jacoco/jacoco.csv"
           if [ ! -f "$CSV" ]; then
-            echo "::warning title=JaCoCo Coverage::Coverage report not found at $CSV"
+            echo "::notice title=JaCoCo Coverage::Coverage report not found at $CSV (tests may not have completed)."
             exit 0
           fi
 
@@ -57,14 +76,14 @@ jobs:
             printf "### 📊 JaCoCo Test Coverage\n\n" >> ENVIRON["GITHUB_STEP_SUMMARY"]
             printf "| Metric | Value |\n| :--- | :--- |\n" >> ENVIRON["GITHUB_STEP_SUMMARY"]
             printf "| **Line Coverage** | **%.1f%%** (%d / %d lines) |\n", pct, covered, total >> ENVIRON["GITHUB_STEP_SUMMARY"]
-            printf "| **Target Threshold** | 70.0%% |\n\n" >> ENVIRON["GITHUB_STEP_SUMMARY"]
+            printf "| **Minimum Threshold** | 70.0%% |\n\n" >> ENVIRON["GITHUB_STEP_SUMMARY"]
 
             if (pct < 70.0) {
-              printf "::warning title=Test Coverage Below 70%%::Line coverage is %.1f%% (%d/%d lines), which is below the 70.0%% target.\n", pct, covered, total
-              printf "> ⚠️ **Warning:** Line coverage (`%.1f%%`) is below the `70.0%%` target.\n", pct >> ENVIRON["GITHUB_STEP_SUMMARY"]
+              printf "::error title=Test Coverage Below 70%%::Line coverage is %.1f%% (%d/%d lines), which is below the 70.0%% minimum.\n", pct, covered, total
+              printf "> ❌ **Failed:** Line coverage (`%.1f%%`) is below the `70.0%%` minimum.\n", pct >> ENVIRON["GITHUB_STEP_SUMMARY"]
             } else {
-              printf "::notice title=Test Coverage::Line coverage is %.1f%% (%d/%d lines) — meets the 70.0%% target!\n", pct, covered, total
-              printf "> ✅ **Passed:** Line coverage (`%.1f%%`) meets the `70.0%%` target.\n", pct >> ENVIRON["GITHUB_STEP_SUMMARY"]
+              printf "::notice title=Test Coverage::Line coverage is %.1f%% (%d/%d lines) — meets the 70.0%% minimum!\n", pct, covered, total
+              printf "> ✅ **Passed:** Line coverage (`%.1f%%`) meets the `70.0%%` minimum.\n", pct >> ENVIRON["GITHUB_STEP_SUMMARY"]
             }
           }' "$CSV"
 
@@ -76,9 +95,26 @@ jobs:
           key: ${{ runner.os }}-sonar-${{ hashFiles('pom.xml') }}
           restore-keys: ${{ runner.os }}-sonar-
 
-      - name: SonarCloud Scan
+      - name: SonarCloud Scan & Quality Gate
         if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
         env:
           SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
-        run: ./mvnw --batch-mode --no-transfer-progress sonar:sonar
+        run: ./mvnw --batch-mode --no-transfer-progress sonar:sonar -Dsonar.qualitygate.wait=true
 
+  dependency-review:
+    name: Dependency Review
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    if: github.event_name == 'pull_request'
+    permissions:
+      contents: read
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+
+      - name: Dependency Review
+        uses: actions/dependency-review-action@v5
+        with:
+          fail-on-severity: high
+          deny-licenses: GPL-2.0, GPL-3.0, AGPL-3.0

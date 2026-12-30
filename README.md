@@ -41,13 +41,18 @@ or database reset is required. Allow roughly two minutes for the initial sync be
 
 `GET /api/v1/issues?language=TypeScript,Rust&repo=org/web,org/core&page=0&size=12`
 returns the first 12 matches, with `totalElements` and `totalPages` for the filtered result.
-`language`, `repo` (`owner/name`) and `difficulty` accept comma-separated or repeated values.
+`language`, `repo` (`owner/name`), `difficulty` and `type` accept comma-separated or repeated values.
 An issue must match any selected value within each group and all active groups. `label` is an
 exact, case-sensitive GitHub label; `search` matches the title, body snippet, `owner/name`, or a label.
 
 Difficulty matches explicit `beginner`, `intermediate` or `advanced` labels, optionally prefixed
 with `difficulty:` or `difficulty/`, ignoring case. `good first issue` and `good-first-issue`
 also count as beginner. Unclassified issues appear when no difficulty filter is selected.
+
+`type=Bug,Feature` matches either type. Types are inferred from whole GitHub labels, ignoring
+case: **Bug** includes `bug`, `kind/bug` and `bug-report`; **Feature** includes `enhancement`,
+`type/feature` and `feature-request`; **Docs** includes `docs` and `documentation`.
+Omit `type` to include issues without a recognized type.
 
 ## Getting Started
 
